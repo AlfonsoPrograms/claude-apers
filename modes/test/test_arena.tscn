@@ -1,0 +1,81 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://modes/test/test_arena.gd" id="1_ta"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_3hke4"]
+
+[sub_resource type="Sky" id="Sky_ayomc"]
+sky_material = SubResource("ProceduralSkyMaterial_3hke4")
+
+[sub_resource type="Environment" id="Environment_4h0qj"]
+background_mode = 2
+sky = SubResource("Sky_ayomc")
+ambient_light_source = 3
+ambient_light_color = Color(0.53868985, 0.5392111, 0.8451157, 1)
+fog_enabled = true
+fog_density = 0.0
+fog_sky_affect = 0.041
+fog_height = -888.6
+
+[sub_resource type="BoxMesh" id="BoxMesh_ayomc"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_4h0qj"]
+
+[node name="TestArena" type="Node3D"]
+script = ExtResource("1_ta")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.44408163, 0.8959864, 0, -0.8959864, 0.44408163, 0, 52.562824, 0)
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_4h0qj")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="."]
+transform = Transform3D(15, 0, 0, 0, 0.33, 0, 0, 0, 15, 0, 0, 0)
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="StaticBody3D"]
+mesh = SubResource("BoxMesh_ayomc")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="StaticBody3D"]
+shape = SubResource("BoxShape3D_4h0qj")
+
+[node name="StaticBody3D4" type="StaticBody3D" parent="."]
+transform = Transform3D(2.1, 0, 0, 0, 0.33, 0, 0, 0, 3.75, 0, 2, 0)
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="StaticBody3D4"]
+mesh = SubResource("BoxMesh_ayomc")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="StaticBody3D4"]
+shape = SubResource("BoxShape3D_4h0qj")
+
+[node name="StaticBody3D2" type="StaticBody3D" parent="."]
+transform = Transform3D(-2.622683e-07, 0.32999998, 0, -5.999999, -1.4424757e-08, 0, 0, 0, 14.999999, -7, 3, 0)
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="StaticBody3D2"]
+mesh = SubResource("BoxMesh_ayomc")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="StaticBody3D2"]
+shape = SubResource("BoxShape3D_4h0qj")
+
+[node name="StaticBody3D3" type="StaticBody3D" parent="."]
+transform = Transform3D(-2.622683e-07, 0.32999998, 0, -5.999999, -1.4424757e-08, 0, 0, 0, 14.999999, 7, 3, 0)
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="StaticBody3D3"]
+mesh = SubResource("BoxMesh_ayomc")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="StaticBody3D3"]
+shape = SubResource("BoxShape3D_4h0qj")
+
+[node name="SpawnPoints" type="Node3D" parent="."]
+
+[node name="Spawn1" type="Marker3D" parent="SpawnPoints"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 0.2, 3)
+
+[node name="Spawn2" type="Marker3D" parent="SpawnPoints"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0.2, 3)
+
+[node name="Spawn3" type="Marker3D" parent="SpawnPoints"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 0.2, -3)
+
+[node name="Spawn4" type="Marker3D" parent="SpawnPoints"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0.2, -3)

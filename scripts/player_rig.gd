@@ -24,6 +24,7 @@ extends CharacterBody3D
 @onready var right_hand: XRController3D = $XROrigin3D/RightHand
 @onready var body_shape: CollisionShape3D = $CollisionShape3D
 
+var locomotion_enabled := true
 var debug_desktop := false
 var debug_wish := Vector3.ZERO     # horizontal velocity requested by DesktopDebug
 var debug_jump := false
@@ -40,6 +41,7 @@ var _prev_pos := Vector3.ZERO
 var _was_touching := false
 
 func _ready() -> void:
+	add_to_group("player_rig")
 	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
 	collision_layer = 2
 	collision_mask = world_mask
@@ -82,6 +84,24 @@ func reset_followers() -> void:
 		_followers[i].global_position = _target(i)
 	_prev_pos = global_position
 
+# Teleports the rig so the bottom of its capsule rests at world position pos.
+func teleport_to(pos: Vector3) -> void:
+	var cam_local := origin.position + camera.position
+	var bottom_offset_y := cam_local.y - body_center_below_head - body_height * 0.5
+	global_position = Vector3(pos.x - cam_local.x, pos.y - bottom_offset_y, pos.z - cam_local.z)
+	body_shape.global_position = camera.global_position - Vector3(0, body_center_below_head, 0)
+	velocity = Vector3.ZERO
+	_was_touching = false
+	_avg = Vector3.ZERO
+	_history.fill(Vector3.ZERO)
+	reset_followers()
+
+# Read-only world position of controller hand i (0 = left, 1 = right).
+func get_hand_world_position(i: int) -> Vector3:
+	if i < 0 or i >= _hands.size():
+		return global_position
+	return _hands[i].global_position
+
 # Hand as other players see it: stops at surfaces instead of clipping through
 func hand_visual_xf(i: int) -> Transform3D:
 	return Transform3D(_hands[i].transform.basis, origin.to_local(_followers[i].global_position))
@@ -98,6 +118,12 @@ func _move_followers(stick: bool, delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	# Capsule hangs under the headset, follows it in all axes
 	body_shape.global_position = camera.global_position - Vector3(0, body_center_below_head, 0)
+
+	if not locomotion_enabled:
+		velocity = Vector3.ZERO
+		debug_jump = false
+		reset_followers()
+		return
 
 	_move_followers(true, delta)
 
