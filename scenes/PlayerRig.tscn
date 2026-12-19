@@ -1,0 +1,40 @@
+[gd_scene format=3 uid="uid://8q6upwe805go"]
+
+[ext_resource type="Script" uid="uid://bta7afuwnwtgj" path="res://scripts/player_rig.gd" id="1_hwynp"]
+[ext_resource type="Script" uid="uid://g74fx2wcdqok" path="res://scripts/flashlight.gd" id="2_q78ss"]
+[ext_resource type="Script" uid="uid://4nhyletvmim7" path="res://scripts/desktop_debug.gd" id="3_skm6m"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_4h0qj"]
+radius = 0.2
+height = 1.6
+
+[node name="PlayerRig" type="CharacterBody3D" unique_id=825350587]
+collision_layer = 2
+script = ExtResource("1_hwynp")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1862458279]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, 0)
+shape = SubResource("CapsuleShape3D_4h0qj")
+
+[node name="XROrigin3D" type="XROrigin3D" parent="." unique_id=1226214843]
+
+[node name="XRCamera3D" type="XRCamera3D" parent="XROrigin3D" unique_id=353580311]
+
+[node name="Flashlight" type="SpotLight3D" parent="XROrigin3D/XRCamera3D" unique_id=1568367959 node_paths=PackedStringArray("left_controller", "right_controller")]
+light_energy = 3.0
+spot_range = 12.0
+spot_angle = 22.0
+script = ExtResource("2_q78ss")
+left_controller = NodePath("../../LeftHand")
+right_controller = NodePath("../../RightHand")
+
+[node name="LeftHand" type="XRController3D" parent="XROrigin3D" unique_id=1902275677]
+tracker = &"left_hand"
+pose = &"grip"
+
+[node name="RightHand" type="XRController3D" parent="XROrigin3D" unique_id=1045795506]
+tracker = &"right_hand"
+pose = &"grip"
+
+[node name="DesktopDebug" type="Node" parent="." unique_id=1594895149]
+script = ExtResource("3_skm6m")

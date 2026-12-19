@@ -1,0 +1,39 @@
+[gd_scene format=3 uid="uid://c5qflldg38rc0"]
+
+[ext_resource type="Script" uid="uid://c02lko0llatlt" path="res://scripts/player_avatar.gd" id="1_43wrl"]
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_4h0qj"]
+radius = 0.1
+height = 0.3
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_j6yd0"]
+radius = 0.1
+height = 0.2
+
+[sub_resource type="SphereMesh" id="SphereMesh_j6yd0"]
+radius = 0.05
+height = 0.1
+
+[sub_resource type="SphereMesh" id="SphereMesh_43wrl"]
+radius = 0.05
+height = 0.1
+
+[sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_j6yd0"]
+
+[node name="PlayerAvatar" type="Node3D" unique_id=1416365906]
+script = ExtResource("1_43wrl")
+
+[node name="Body" type="MeshInstance3D" parent="." unique_id=346432746]
+mesh = SubResource("CapsuleMesh_4h0qj")
+
+[node name="Head" type="MeshInstance3D" parent="." unique_id=690562516]
+mesh = SubResource("CapsuleMesh_j6yd0")
+
+[node name="LeftHand" type="MeshInstance3D" parent="." unique_id=2084198918]
+mesh = SubResource("SphereMesh_j6yd0")
+
+[node name="RightHand" type="MeshInstance3D" parent="." unique_id=643973363]
+mesh = SubResource("SphereMesh_43wrl")
+
+[node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=514537465]
+replication_config = SubResource("SceneReplicationConfig_j6yd0")
