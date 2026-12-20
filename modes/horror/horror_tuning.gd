@@ -128,6 +128,18 @@ extends Resource
 @export var exit_door_open_height := 2.05
 ## Speed (m/s) of the sliding exit door.
 @export var exit_door_open_speed := 1.15
+## Distance (m) where the proximity dread vignette begins creeping in.
+@export var vignette_start_dist := 11.5
+## Distance (m) where the proximity vignette reaches maximum intensity.
+@export var vignette_max_dist := 1.6
+## Maximum opacity of the proximity vignette overlay.
+@export var vignette_max_alpha := 0.86
+## Maximum pulse frequency (Hz) of the vignette edge tint. Kept <= 3.0 Hz for VR comfort.
+@export var vignette_pulse_max_hz := 2.2
+## Strength of the edge static/grain interference when monster is close.
+@export var vignette_grain_strength := 0.16
+## Extra vignette intensity added while the monster is actively in Chase state.
+@export var vignette_chase_boost := 0.22
 
 @export_group("Audio")
 ## Distance (m) where heartbeat starts becoming audible.

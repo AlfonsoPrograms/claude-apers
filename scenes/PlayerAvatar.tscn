@@ -2,38 +2,209 @@
 
 [ext_resource type="Script" uid="uid://c02lko0llatlt" path="res://scripts/player_avatar.gd" id="1_43wrl"]
 
-[sub_resource type="CapsuleMesh" id="CapsuleMesh_4h0qj"]
-radius = 0.1
-height = 0.3
+[sub_resource type="StandardMaterial3D" id="Mat_fur"]
+albedo_color = Color(0.11, 0.1, 0.11, 1)
+roughness = 0.94
 
-[sub_resource type="CapsuleMesh" id="CapsuleMesh_j6yd0"]
-radius = 0.1
+[sub_resource type="StandardMaterial3D" id="Mat_skin"]
+albedo_color = Color(0.28, 0.23, 0.2, 1)
+roughness = 0.78
+
+[sub_resource type="StandardMaterial3D" id="Mat_sclera"]
+albedo_color = Color(0.86, 0.84, 0.8, 1)
+roughness = 0.35
+
+[sub_resource type="StandardMaterial3D" id="Mat_pupil"]
+albedo_color = Color(0.03, 0.03, 0.04, 1)
+roughness = 0.18
+
+[sub_resource type="CapsuleMesh" id="Mesh_torso"]
+material = SubResource("Mat_fur")
+radius = 0.13
+height = 0.34
+
+[sub_resource type="SphereMesh" id="Mesh_chest"]
+material = SubResource("Mat_skin")
+radius = 0.11
+height = 0.22
+
+[sub_resource type="SphereMesh" id="Mesh_shoulder"]
+material = SubResource("Mat_fur")
+radius = 0.09
+height = 0.18
+
+[sub_resource type="SphereMesh" id="Mesh_hump"]
+material = SubResource("Mat_fur")
+radius = 0.13
 height = 0.2
 
-[sub_resource type="SphereMesh" id="SphereMesh_j6yd0"]
-radius = 0.05
+[sub_resource type="SphereMesh" id="Mesh_cranium"]
+material = SubResource("Mat_fur")
+radius = 0.12
+height = 0.24
+
+[sub_resource type="BoxMesh" id="Mesh_brow"]
+material = SubResource("Mat_fur")
+size = Vector3(0.19, 0.05, 0.075)
+
+[sub_resource type="SphereMesh" id="Mesh_face"]
+material = SubResource("Mat_skin")
+radius = 0.082
+height = 0.15
+
+[sub_resource type="SphereMesh" id="Mesh_muzzle"]
+material = SubResource("Mat_skin")
+radius = 0.068
 height = 0.1
 
-[sub_resource type="SphereMesh" id="SphereMesh_43wrl"]
-radius = 0.05
-height = 0.1
+[sub_resource type="SphereMesh" id="Mesh_ear"]
+material = SubResource("Mat_skin")
+radius = 0.036
+height = 0.07
+
+[sub_resource type="SphereMesh" id="Mesh_sclera"]
+material = SubResource("Mat_sclera")
+radius = 0.022
+height = 0.044
+
+[sub_resource type="SphereMesh" id="Mesh_pupil"]
+material = SubResource("Mat_pupil")
+radius = 0.013
+height = 0.026
+
+[sub_resource type="SphereMesh" id="Mesh_nostril"]
+material = SubResource("Mat_pupil")
+radius = 0.011
+height = 0.018
+
+[sub_resource type="BoxMesh" id="Mesh_fist"]
+material = SubResource("Mat_fur")
+size = Vector3(0.09, 0.07, 0.105)
+
+[sub_resource type="BoxMesh" id="Mesh_palm"]
+material = SubResource("Mat_skin")
+size = Vector3(0.076, 0.022, 0.082)
+
+[sub_resource type="SphereMesh" id="Mesh_thumb"]
+material = SubResource("Mat_skin")
+radius = 0.024
+height = 0.052
+
+[sub_resource type="CapsuleMesh" id="Mesh_wrist"]
+material = SubResource("Mat_fur")
+radius = 0.042
+height = 0.14
 
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_j6yd0"]
 
 [node name="PlayerAvatar" type="Node3D" unique_id=1416365906]
 script = ExtResource("1_43wrl")
 
-[node name="Body" type="MeshInstance3D" parent="." unique_id=346432746]
-mesh = SubResource("CapsuleMesh_4h0qj")
+[node name="Body" type="Node3D" parent="." unique_id=346432746]
 
-[node name="Head" type="MeshInstance3D" parent="." unique_id=690562516]
-mesh = SubResource("CapsuleMesh_j6yd0")
+[node name="Torso" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1.18, 0, 0, 0, 0.996195, -0.0871557, 0, 0.0871557, 0.996195, 0, 0, 0.01)
+mesh = SubResource("Mesh_torso")
 
-[node name="LeftHand" type="MeshInstance3D" parent="." unique_id=2084198918]
-mesh = SubResource("SphereMesh_j6yd0")
+[node name="ChestPatch" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1.05, 0, 0, 0, 1.15, 0, 0, 0, 0.65, 0, 0.01, -0.072)
+mesh = SubResource("Mesh_chest")
 
-[node name="RightHand" type="MeshInstance3D" parent="." unique_id=643973363]
-mesh = SubResource("SphereMesh_43wrl")
+[node name="LeftShoulder" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 0.95, 0, 0, 0, 0.95, -0.155, 0.095, -0.005)
+mesh = SubResource("Mesh_shoulder")
+
+[node name="RightShoulder" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 0.95, 0, 0, 0, 0.95, 0.155, 0.095, -0.005)
+mesh = SubResource("Mesh_shoulder")
+
+[node name="BackHump" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1.15, 0, 0, 0, 0.9, 0, 0, 0, 0.85, 0, 0.115, 0.055)
+mesh = SubResource("Mesh_hump")
+
+[node name="Head" type="Node3D" parent="." unique_id=690562516]
+
+[node name="Cranium" type="MeshInstance3D" parent="Head"]
+transform = Transform3D(1.04, 0, 0, 0, 1.08, 0, 0, 0, 1.08, 0, 0.025, 0.01)
+mesh = SubResource("Mesh_cranium")
+
+[node name="BrowRidge" type="MeshInstance3D" parent="Head"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, -0.095)
+mesh = SubResource("Mesh_brow")
+
+[node name="FaceMask" type="MeshInstance3D" parent="Head"]
+transform = Transform3D(1.06, 0, 0, 0, 1.02, 0, 0, 0, 0.72, 0, -0.005, -0.08)
+mesh = SubResource("Mesh_face")
+
+[node name="Muzzle" type="MeshInstance3D" parent="Head"]
+transform = Transform3D(1.12, 0, 0, 0, 0.88, 0, 0, 0, 1.08, 0, -0.045, -0.11)
+mesh = SubResource("Mesh_muzzle")
+
+[node name="NostrilL" type="MeshInstance3D" parent="Head"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.02, -0.028, -0.172)
+mesh = SubResource("Mesh_nostril")
+
+[node name="NostrilR" type="MeshInstance3D" parent="Head"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.02, -0.028, -0.172)
+mesh = SubResource("Mesh_nostril")
+
+[node name="EyeL" type="MeshInstance3D" parent="Head"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.042, 0.022, -0.132)
+mesh = SubResource("Mesh_sclera")
+
+[node name="PupilL" type="MeshInstance3D" parent="Head/EyeL"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.015)
+mesh = SubResource("Mesh_pupil")
+
+[node name="EyeR" type="MeshInstance3D" parent="Head"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.042, 0.022, -0.132)
+mesh = SubResource("Mesh_sclera")
+
+[node name="PupilR" type="MeshInstance3D" parent="Head/EyeR"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.015)
+mesh = SubResource("Mesh_pupil")
+
+[node name="EarL" type="MeshInstance3D" parent="Head"]
+transform = Transform3D(0.55, 0, 0, 0, 1, 0, 0, 0, 1, -0.125, 0.015, 0.005)
+mesh = SubResource("Mesh_ear")
+
+[node name="EarR" type="MeshInstance3D" parent="Head"]
+transform = Transform3D(0.55, 0, 0, 0, 1, 0, 0, 0, 1, 0.125, 0.015, 0.005)
+mesh = SubResource("Mesh_ear")
+
+[node name="LeftHand" type="Node3D" parent="." unique_id=2084198918]
+
+[node name="Fist" type="MeshInstance3D" parent="LeftHand"]
+mesh = SubResource("Mesh_fist")
+
+[node name="Palm" type="MeshInstance3D" parent="LeftHand"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.006, -0.032, -0.005)
+mesh = SubResource("Mesh_palm")
+
+[node name="Thumb" type="MeshInstance3D" parent="LeftHand"]
+transform = Transform3D(1, 0, 0, 0, 0.85, 0, 0, 0, 1.3, 0.052, -0.008, -0.018)
+mesh = SubResource("Mesh_thumb")
+
+[node name="Wrist" type="MeshInstance3D" parent="LeftHand"]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0.01, 0.085)
+mesh = SubResource("Mesh_wrist")
+
+[node name="RightHand" type="Node3D" parent="." unique_id=643973363]
+
+[node name="Fist" type="MeshInstance3D" parent="RightHand"]
+mesh = SubResource("Mesh_fist")
+
+[node name="Palm" type="MeshInstance3D" parent="RightHand"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.006, -0.032, -0.005)
+mesh = SubResource("Mesh_palm")
+
+[node name="Thumb" type="MeshInstance3D" parent="RightHand"]
+transform = Transform3D(1, 0, 0, 0, 0.85, 0, 0, 0, 1.3, -0.052, -0.008, -0.018)
+mesh = SubResource("Mesh_thumb")
+
+[node name="Wrist" type="MeshInstance3D" parent="RightHand"]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0.01, 0.085)
+mesh = SubResource("Mesh_wrist")
 
 [node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=514537465]
 replication_config = SubResource("SceneReplicationConfig_j6yd0")

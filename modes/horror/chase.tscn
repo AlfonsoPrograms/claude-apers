@@ -10,17 +10,17 @@
 
 [sub_resource type="Environment" id="Environment_smges"]
 background_mode = 1
-background_color = Color(0.01, 0.012, 0.018, 1)
+background_color = Color(0.003, 0.004, 0.007, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.18, 0.23, 0.32, 1)
-ambient_light_energy = 0.14
+ambient_light_color = Color(0.09, 0.12, 0.18, 1)
+ambient_light_energy = 0.025
 tonemap_mode = 2
 fog_enabled = true
 fog_mode = 1
-fog_light_color = Color(0.02, 0.024, 0.032, 1)
-fog_density = 0.72
-fog_depth_begin = 1.6
-fog_depth_end = 13.5
+fog_light_color = Color(0.005, 0.006, 0.01, 1)
+fog_density = 0.88
+fog_depth_begin = 1.0
+fog_depth_end = 8.5
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_tfmeo"]
 albedo_color = Color(0.09, 0.1, 0.12, 1)
@@ -853,58 +853,58 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.6, 0.05, -8.5)
 [node name="Light_Entry" type="OmniLight3D" parent="RoomLights" unique_id=565003845]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8, 2.05, 6.5)
 light_color = Color(0.75, 0.84, 1, 1)
-light_energy = 0.95
-omni_range = 9.0
+light_energy = 0.3
+omni_range = 6.0
 
 [node name="Light_Generator" type="OmniLight3D" parent="RoomLights" unique_id=342444161]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.05, 6.8)
 light_color = Color(1, 0.82, 0.56, 1)
-light_energy = 1.4
+light_energy = 0.55
 shadow_enabled = true
-omni_range = 10.5
+omni_range = 7.5
 
 [node name="Light_Maintenance" type="OmniLight3D" parent="RoomLights" unique_id=1518170954]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2.05, 6.5)
 light_color = Color(0.95, 0.72, 0.48, 1)
-light_energy = 0.85
-omni_range = 9.0
+light_energy = 0.28
+omni_range = 6.0
 
 [node name="Light_Medical" type="OmniLight3D" parent="RoomLights" unique_id=1149694743]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8, 2.05, 0)
 light_color = Color(0.68, 0.95, 0.92, 1)
-light_energy = 0.8
-omni_range = 8.5
+light_energy = 0.25
+omni_range = 5.8
 
 [node name="Light_SecurityHub" type="OmniLight3D" parent="RoomLights" unique_id=331732836]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.05, -1.8)
 light_color = Color(0.85, 0.88, 1, 1)
-light_energy = 1.15
+light_energy = 0.4
 shadow_enabled = true
-omni_range = 10.0
+omni_range = 7.0
 
 [node name="Light_ColdStorage" type="OmniLight3D" parent="RoomLights" unique_id=322068411]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8, 2.05, -6.5)
 light_color = Color(0.55, 0.68, 0.95, 1)
-light_energy = 0.6
-omni_range = 8.5
+light_energy = 0.16
+omni_range = 5.2
 
 [node name="Light_NorthCorridor" type="OmniLight3D" parent="RoomLights" unique_id=138336683]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.05, -6.5)
 light_color = Color(0.78, 0.78, 0.88, 1)
-light_energy = 0.55
-omni_range = 8.5
+light_energy = 0.14
+omni_range = 5.2
 
 [node name="Light_Boiler" type="OmniLight3D" parent="RoomLights" unique_id=972739000]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2.05, -6.5)
 light_color = Color(1, 0.58, 0.34, 1)
-light_energy = 0.9
-omni_range = 9.0
+light_energy = 0.32
+omni_range = 6.0
 
 [node name="Light_EastLab" type="OmniLight3D" parent="RoomLights" unique_id=1037747579]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2.05, 0)
 light_color = Color(0.58, 0.92, 0.78, 1)
-light_energy = 0.78
-omni_range = 8.5
+light_energy = 0.24
+omni_range = 5.8
 
 [node name="DustMotes_South" type="GPUParticles3D" parent="." unique_id=499811554]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 6.2)

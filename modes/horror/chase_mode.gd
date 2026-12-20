@@ -24,12 +24,19 @@ enum RoundPhase { PLAYING, ESCAPE, WON, LOST }
 @onready var audio: HorrorAudio = $HorrorAudio
 @onready var director: HorrorDirector = $HorrorDirector
 
+const VIGNETTE_SHADER := preload("res://modes/horror/proximity_vignette.gdshader")
+const VIGNETTE_QUAD_NAME := "MonsterVignetteQuad"
+const VIGNETTE_QUAD_DISTANCE := 0.22
+const VIGNETTE_QUAD_SIZE := Vector2(2.0, 2.0)
+const VIGNETTE_RENDER_PRIORITY := 126
+const CARRIED_FUSE_NAME := "CarriedFuseVisual"
+
 var round_phase: RoundPhase = RoundPhase.PLAYING
 var fuses_inserted := 0
 var generator_powered := false
 var downed_peers: Array[int] = []
 
-var _carried_by_peer: Dictionary = {}   # peer_id (int) -> fuse_id (int)
+var _carried_by_peer: Dictionary = {}   # peer_id (int) -> Array[int] ([left_fuse_id, right_fuse_id], -1 empty)
 var _collected_fuses: Dictionary = {}   # fuse_id (int) -> true
 var _filled_sockets: Dictionary = {}    # socket_id (int) -> true
 var _grace_until_by_peer: Dictionary = {} # peer_id (int) -> msec (int)
@@ -45,7 +52,13 @@ var _light_flicker_timers: Array[float] = []
 var _local_rig: PlayerRig
 var _local_fl: Flashlight
 var _local_fl_base_energy := 3.0
-var _local_carrying_fuse := -1
+var _local_carried_fuses: Array[int] = [-1, -1]
+var _vignette_quad: MeshInstance3D
+var _vignette_mat: ShaderMaterial
+var _vignette_smooth := 0.0
+var _vignette_phase := 0.0
+var _fuse_hand_mesh: CylinderMesh
+var _fuse_hand_mat: StandardMaterial3D
 var _local_downed := false
 var _local_revive_target_peer := -1
 var _local_revive_progress := 0.0
@@ -64,6 +77,16 @@ func _ready() -> void:
 	_rng.randomize()
 	if tuning == null:
 		tuning = load("res://modes/horror/horror_tuning.tres") as HorrorTuning
+
+	_fuse_hand_mesh = CylinderMesh.new()
+	_fuse_hand_mesh.top_radius = 0.036
+	_fuse_hand_mesh.bottom_radius = 0.036
+	_fuse_hand_mesh.height = 0.16
+	_fuse_hand_mat = StandardMaterial3D.new()
+	_fuse_hand_mat.albedo_color = Color(0.18, 0.85, 1.0)
+	_fuse_hand_mat.emission_enabled = true
+	_fuse_hand_mat.emission = Color(0.18, 0.85, 1.0)
+	_fuse_hand_mat.emission_energy_multiplier = 2.8
 
 	monster.tuning = tuning
 	audio.tuning = tuning
@@ -97,6 +120,10 @@ func _ready() -> void:
 	director.reset()
 
 func _exit_tree() -> void:
+	_clear_all_hand_fuses()
+	if _vignette_quad != null and is_instance_valid(_vignette_quad):
+		_vignette_quad.queue_free()
+		_vignette_quad = null
 	_disconnect_local_rig()
 	if _local_fl != null and is_instance_valid(_local_fl):
 		_local_fl.light_energy = _local_fl_base_energy
@@ -116,6 +143,7 @@ func _process(delta: float) -> void:
 	_update_room_lights(delta)
 	_update_exit_door(delta)
 	_update_flashlight_flicker()
+	_update_proximity_vignette(delta)
 	_update_interactable_highlights()
 	_update_heartbeat()
 	_update_revive(delta)
@@ -155,6 +183,7 @@ func _ensure_local_rig() -> void:
 	_local_fl = _local_rig.find_child("Flashlight", true, false) as Flashlight
 	if _local_fl != null:
 		_local_fl_base_energy = _local_fl.light_energy
+	_ensure_vignette_quad()
 	audio.attach_heartbeat_to(_local_rig.camera)
 
 func _disconnect_local_rig() -> void:
@@ -173,17 +202,17 @@ func _on_hand_button_pressed(action: String, hand_idx: int) -> void:
 	if _local_rig == null or not is_instance_valid(_local_rig):
 		return
 	var hand_pos := _local_rig.get_hand_world_position(hand_idx)
-	var range_m := tuning.interact_range if tuning else 0.55
+	var range_m := tuning.interact_range if tuning else 0.62
 
-	if _local_carrying_fuse < 0:
+	if _local_carried_fuses[hand_idx] < 0:
 		for fuse in _fuses:
 			if fuse.active and hand_pos.distance_to(fuse.global_position) <= range_m:
-				_rpc_request_pickup_fuse.rpc_id(1, fuse.item_id)
+				_rpc_request_pickup_fuse.rpc_id(1, fuse.item_id, hand_idx)
 				return
 	else:
 		for socket in _sockets:
 			if not socket.filled and hand_pos.distance_to(socket.global_position) <= range_m:
-				_rpc_request_insert_fuse.rpc_id(1, socket.item_id)
+				_rpc_request_insert_fuse.rpc_id(1, socket.item_id, hand_idx)
 				return
 
 # --- Noise emission ---
@@ -207,46 +236,53 @@ func _update_local_noise(delta: float) -> void:
 # --- Objectives RPCs ---
 
 @rpc("any_peer", "call_local", "reliable")
-func _rpc_request_pickup_fuse(fuse_id: int) -> void:
+func _rpc_request_pickup_fuse(fuse_id: int, hand_idx: int) -> void:
 	if not multiplayer.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
 	if sender == 0:
 		sender = 1
-	if _carried_by_peer.has(sender) or _collected_fuses.has(fuse_id) or downed_peers.has(sender):
+	var h := clampi(hand_idx, 0, 1)
+	var hands := _get_peer_hands(sender)
+	if hands[h] >= 0 or _collected_fuses.has(fuse_id) or downed_peers.has(sender):
 		return
 	_collected_fuses[fuse_id] = true
-	_carried_by_peer[sender] = fuse_id
+	hands[h] = fuse_id
+	_carried_by_peer[sender] = hands
 	var pos := _get_fuse_pos(fuse_id)
 	monster.hear_noise(pos, tuning.noise_fuse_pickup_radius if tuning else 6.0, 1)
-	_rpc_fuse_picked_up.rpc(fuse_id, sender, pos)
+	_rpc_fuse_picked_up.rpc(fuse_id, sender, h, pos)
 
 @rpc("authority", "call_local", "reliable")
-func _rpc_fuse_picked_up(fuse_id: int, peer_id: int, pos: Vector3) -> void:
+func _rpc_fuse_picked_up(fuse_id: int, peer_id: int, hand_idx: int, pos: Vector3) -> void:
 	for fuse in _fuses:
 		if fuse.item_id == fuse_id:
 			fuse.set_active_state(false)
 			break
 	if peer_id == _local_peer_id():
-		_local_carrying_fuse = fuse_id
+		_local_carried_fuses[clampi(hand_idx, 0, 1)] = fuse_id
+	_set_hand_fuse_visual(peer_id, clampi(hand_idx, 0, 1), true)
 	audio.play_at(&"fuse_pickup", pos, -4.0, 1.0, 14.0)
 
 @rpc("any_peer", "call_local", "reliable")
-func _rpc_request_insert_fuse(socket_id: int) -> void:
+func _rpc_request_insert_fuse(socket_id: int, hand_idx: int) -> void:
 	if not multiplayer.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
 	if sender == 0:
 		sender = 1
-	if not _carried_by_peer.has(sender) or _filled_sockets.has(socket_id) or downed_peers.has(sender):
+	var h := clampi(hand_idx, 0, 1)
+	var hands := _get_peer_hands(sender)
+	if hands[h] < 0 or _filled_sockets.has(socket_id) or downed_peers.has(sender):
 		return
-	_carried_by_peer.erase(sender)
+	hands[h] = -1
+	_carried_by_peer[sender] = hands
 	_filled_sockets[socket_id] = true
 	fuses_inserted += 1
 	var sock_pos := _get_socket_pos(socket_id)
 	monster.set_escalation(fuses_inserted)
 	director.notify_fuse_inserted(fuses_inserted, sock_pos)
-	_rpc_fuse_inserted.rpc(socket_id, sender, fuses_inserted, sock_pos)
+	_rpc_fuse_inserted.rpc(socket_id, sender, h, fuses_inserted, sock_pos)
 
 	var req := tuning.fuses_required if tuning else 3
 	if fuses_inserted >= req and not generator_powered:
@@ -255,14 +291,15 @@ func _rpc_request_insert_fuse(socket_id: int) -> void:
 		_rpc_generator_started.rpc(generator_node.global_position)
 
 @rpc("authority", "call_local", "reliable")
-func _rpc_fuse_inserted(socket_id: int, peer_id: int, total: int, pos: Vector3) -> void:
+func _rpc_fuse_inserted(socket_id: int, peer_id: int, hand_idx: int, total: int, pos: Vector3) -> void:
 	fuses_inserted = total
 	for socket in _sockets:
 		if socket.item_id == socket_id:
 			socket.set_filled_state(true)
 			break
 	if peer_id == _local_peer_id():
-		_local_carrying_fuse = -1
+		_local_carried_fuses[clampi(hand_idx, 0, 1)] = -1
+	_set_hand_fuse_visual(peer_id, clampi(hand_idx, 0, 1), false)
 	audio.play_at(&"fuse_insert", pos, 0.0, 1.0, 26.0)
 
 @rpc("authority", "call_local", "reliable")
@@ -511,8 +548,8 @@ func _update_room_lights(delta: float) -> void:
 		var base_e := _light_base_energies[i]
 		if generator_powered:
 			var pulse := 0.45 + 0.55 * (0.5 + 0.5 * sin(TAU * pulse_hz * _time + float(i) * 0.7))
-			light.light_color = _light_base_colors[i].lerp(emer_red, 0.92)
-			light.light_energy = base_e * 1.45 * pulse
+			light.light_color = _light_base_colors[i].lerp(emer_red, 0.94)
+			light.light_energy = base_e * 2.1 * pulse
 		elif _light_flicker_timers[i] > 0.0:
 			_light_flicker_timers[i] = maxf(_light_flicker_timers[i] - delta, 0.0)
 			var wave := sin(TAU * flicker_hz * _time + float(i) * 1.9)
@@ -566,13 +603,113 @@ func _update_interactable_highlights() -> void:
 		return
 	var h0 := _local_rig.get_hand_world_position(0)
 	var h1 := _local_rig.get_hand_world_position(1)
-	var range_m := tuning.interact_range if tuning else 0.55
+	var range_m := tuning.interact_range if tuning else 0.62
+	var can_pickup := _local_carried_fuses[0] < 0 or _local_carried_fuses[1] < 0
+	var can_insert := _local_carried_fuses[0] >= 0 or _local_carried_fuses[1] >= 0
 	for fuse in _fuses:
-		var show := _local_carrying_fuse < 0 and fuse.active and (h0.distance_to(fuse.global_position) <= range_m or h1.distance_to(fuse.global_position) <= range_m)
-		fuse.set_highlighted(show)
+		var reach := (_local_carried_fuses[0] < 0 and h0.distance_to(fuse.global_position) <= range_m) or (_local_carried_fuses[1] < 0 and h1.distance_to(fuse.global_position) <= range_m)
+		fuse.set_highlighted(can_pickup and fuse.active and reach)
 	for socket in _sockets:
-		var show := _local_carrying_fuse >= 0 and not socket.filled and (h0.distance_to(socket.global_position) <= range_m or h1.distance_to(socket.global_position) <= range_m)
-		socket.set_highlighted(show)
+		var reach := (_local_carried_fuses[0] >= 0 and h0.distance_to(socket.global_position) <= range_m) or (_local_carried_fuses[1] >= 0 and h1.distance_to(socket.global_position) <= range_m)
+		socket.set_highlighted(can_insert and not socket.filled and reach)
+
+func _ensure_vignette_quad() -> void:
+	if _local_rig == null or not is_instance_valid(_local_rig) or _local_rig.camera == null:
+		return
+	var existing := _local_rig.camera.get_node_or_null(VIGNETTE_QUAD_NAME) as MeshInstance3D
+	if existing != null:
+		_vignette_quad = existing
+		_vignette_mat = existing.material_override as ShaderMaterial
+		return
+	var mi := MeshInstance3D.new()
+	mi.name = VIGNETTE_QUAD_NAME
+	var q := QuadMesh.new()
+	q.size = VIGNETTE_QUAD_SIZE
+	mi.mesh = q
+	mi.position = Vector3(0.0, 0.0, -VIGNETTE_QUAD_DISTANCE)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visible = false
+	var sm := ShaderMaterial.new()
+	sm.shader = VIGNETTE_SHADER
+	sm.render_priority = VIGNETTE_RENDER_PRIORITY
+	mi.material_override = sm
+	_local_rig.camera.add_child(mi)
+	_vignette_quad = mi
+	_vignette_mat = sm
+
+func _update_proximity_vignette(delta: float) -> void:
+	if _vignette_quad == null or not is_instance_valid(_vignette_quad) or _vignette_mat == null:
+		return
+	if _local_rig == null or not is_instance_valid(_local_rig):
+		return
+	var start_d := tuning.vignette_start_dist if tuning else 11.5
+	var max_d := tuning.vignette_max_dist if tuning else 1.6
+	var d := _local_rig.camera.global_position.distance_to(monster.global_position)
+	var target := clampf(inverse_lerp(start_d, max_d, d), 0.0, 1.0)
+	if monster.state == HorrorMonster.State.CHASE and d < start_d:
+		var boost := tuning.vignette_chase_boost if tuning else 0.22
+		target = clampf(target + boost * (0.4 + 0.6 * target), 0.0, 1.0)
+	_vignette_smooth = move_toward(_vignette_smooth, target, delta * 2.2)
+
+	if _vignette_smooth <= 0.005:
+		_vignette_quad.visible = false
+		return
+	_vignette_quad.visible = true
+	var max_hz := minf(tuning.vignette_pulse_max_hz if tuning else 2.2, 3.0)
+	var hz := lerpf(0.75, max_hz, _vignette_smooth)
+	_vignette_phase = fmod(_vignette_phase + delta * hz, 1.0)
+	var pulse := 0.5 + 0.5 * sin(TAU * _vignette_phase)
+	_vignette_mat.set_shader_parameter("intensity", _vignette_smooth)
+	_vignette_mat.set_shader_parameter("pulse", pulse)
+	_vignette_mat.set_shader_parameter("grain_strength", tuning.vignette_grain_strength if tuning else 0.16)
+	_vignette_mat.set_shader_parameter("max_alpha", tuning.vignette_max_alpha if tuning else 0.86)
+	_vignette_mat.set_shader_parameter("noise_time", _time)
+
+func _get_peer_hands(peer_id: int) -> Array:
+	if not _carried_by_peer.has(peer_id):
+		return [-1, -1]
+	return _carried_by_peer[peer_id]
+
+func _set_hand_fuse_visual(peer_id: int, hand_idx: int, show: bool) -> void:
+	# Attach to PlayerAvatar hand nodes so both local player and teammates see exactly one fuse per hand.
+	var players_node := get_tree().current_scene.get_node_or_null("Players")
+	if players_node == null:
+		return
+	var av := players_node.get_node_or_null(str(peer_id))
+	if av == null:
+		return
+	var av_hand := av.get_node_or_null("LeftHand" if hand_idx == 0 else "RightHand") as Node3D
+	if av_hand != null:
+		_toggle_fuse_child(av_hand, show, Vector3(0.0, 0.05, -0.05))
+
+func _toggle_fuse_child(parent_node: Node3D, show: bool, local_pos: Vector3) -> void:
+	if parent_node == null:
+		return
+	var existing := parent_node.get_node_or_null(CARRIED_FUSE_NAME) as MeshInstance3D
+	if show:
+		if existing == null:
+			existing = MeshInstance3D.new()
+			existing.name = CARRIED_FUSE_NAME
+			existing.mesh = _fuse_hand_mesh
+			existing.material_override = _fuse_hand_mat
+			existing.position = local_pos
+			existing.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+			existing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent_node.add_child(existing)
+		existing.visible = true
+	elif existing != null:
+		existing.visible = false
+
+func _clear_all_hand_fuses() -> void:
+	var players_node := get_tree().current_scene.get_node_or_null("Players")
+	if players_node != null:
+		for av in players_node.get_children():
+			for hname in ["LeftHand", "RightHand"]:
+				var h := av.get_node_or_null(hname)
+				if h != null:
+					var n := h.get_node_or_null(CARRIED_FUSE_NAME)
+					if n != null:
+						n.queue_free()
 
 func _update_heartbeat() -> void:
 	if _local_rig == null or not is_instance_valid(_local_rig):
