@@ -9,12 +9,12 @@ const SMOOTHING := 20.0
 @onready var left_vis: Node3D = $LeftHand
 @onready var right_vis: Node3D = $RightHand
 
-
 # Replicated from the owner. Head and hands are relative to the avatar root.
 var net_xf := Transform3D.IDENTITY
 var net_head := Transform3D.IDENTITY
 var net_left := Transform3D.IDENTITY
 var net_right := Transform3D.IDENTITY
+var model: GorillaModel
 
 var rig: PlayerRig
 var _snapped := false
@@ -35,10 +35,22 @@ func _ready() -> void:
 		rig = RIG_SCENE.instantiate()
 		# Not a child of this node, otherwise the avatar following the rig would loop
 		get_tree().current_scene.add_child(rig)
+		rig.add_child(HandFeedback.new())
 		body_vis.hide()
 		head_vis.hide()   # camera would be inside it
+		
+	else:
+		VoiceChat.register_avatar(name.to_int(), head_vis)
+	model = GorillaModel.new()
+	model.name = "GorillaModel"
+	model.is_local = is_multiplayer_authority()
+	model.fur_color = Color.from_hsv(fposmod(float(name.to_int()) * 0.173, 1.0), 0.6, 0.75)
+	add_child(model)
+	for n in [body_vis, head_vis, left_vis, right_vis]:
+		n.hide()   # old primitive gorilla, replaced by GorillaModel
 
 func _exit_tree() -> void:
+	VoiceChat.unregister_avatar(name.to_int())
 	if rig and is_instance_valid(rig):
 		rig.queue_free()
 
@@ -54,6 +66,7 @@ func _process(delta: float) -> void:
 		head_vis.transform = net_head
 		left_vis.transform = net_left
 		right_vis.transform = net_right
+		_update_model(delta)
 	else:
 		if not _snapped:
 			if net_xf == Transform3D.IDENTITY:
@@ -69,6 +82,13 @@ func _process(delta: float) -> void:
 		left_vis.transform = left_vis.transform.interpolate_with(net_left, w)
 		right_vis.transform = right_vis.transform.interpolate_with(net_right, w)
 		_place_body()
+		_update_model(delta)
+
+func _update_model(delta: float) -> void:
+	var vc = get_node_or_null("/root/VoiceChat")
+	if vc != null:
+		model.voice_level = vc.local_level if is_multiplayer_authority() else vc.get_level(name.to_int())
+	model.update_pose(head_vis.transform, left_vis.transform, right_vis.transform, delta)
 
 func _place_body() -> void:
 	# Torso hangs under the head and follows head yaw only

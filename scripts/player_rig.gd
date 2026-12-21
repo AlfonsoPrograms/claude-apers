@@ -29,6 +29,8 @@ var debug_desktop := false
 var debug_wish := Vector3.ZERO     # horizontal velocity requested by DesktopDebug
 var debug_jump := false
 @export var debug_jump_speed := 4.0
+signal hand_hit(hand: int, speed: float, collider: Object, point: Vector3, normal: Vector3)
+var _hand_was_touching: Array[bool] = [false, false]
 
 var _hands: Array[XRController3D] = []
 var _followers: Array[CharacterBody3D] = []
@@ -108,12 +110,16 @@ func hand_visual_xf(i: int) -> Transform3D:
 
 func _move_followers(stick: bool, delta: float) -> void:
 	delta = clampf(delta, 0.0005, 1.0)
-	# Tiny downward push so a hand resting on the floor still registers as touching
 	var extra := Vector3.DOWN * 2.0 * gravity * delta * delta if stick else Vector3.ZERO
 	for i in 2:
 		var f := _followers[i]
 		var motion := (_target(i) - f.global_position) + extra
-		_touching[i] = f.move_and_collide(motion, false, 0.0000001, true) != null
+		var col := f.move_and_collide(motion, false, 0.0000001, true)
+		var touching := col != null
+		if touching and not _hand_was_touching[i]:
+			hand_hit.emit(i, motion.length() / delta, col.get_collider(), col.get_position(), col.get_normal())
+		_hand_was_touching[i] = touching
+		_touching[i] = touching
 
 func _physics_process(delta: float) -> void:
 	# Capsule hangs under the headset, follows it in all axes

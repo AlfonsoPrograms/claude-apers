@@ -15,9 +15,14 @@ run/main_scene="uid://bdqrh7ykbymi"
 config/features=PackedStringArray("4.7", "Mobile")
 config/icon="res://icon.svg"
 
+[audio]
+
+driver/enable_input=true
+
 [autoload]
 
 ModeManager="*res://scripts/mode_manager.gd"
+VoiceChat="*uid://byc12txsq0s8u"
 
 [display]
 
