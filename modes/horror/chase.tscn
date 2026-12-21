@@ -1,11 +1,11 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://dyrx5fj3d7b3b"]
 
-[ext_resource type="Script" path="res://modes/horror/chase_mode.gd" id="1_w8kh8"]
+[ext_resource type="Script" uid="uid://ba2ck5dh0rh8c" path="res://modes/horror/chase_mode.gd" id="1_w8kh8"]
 [ext_resource type="Resource" path="res://modes/horror/horror_tuning.tres" id="2_pyae0"]
-[ext_resource type="Script" path="res://modes/horror/horror_interactable.gd" id="3_godel"]
-[ext_resource type="Script" path="res://modes/horror/monster_ai.gd" id="4_t0dw3"]
-[ext_resource type="Script" path="res://modes/horror/horror_audio.gd" id="5_ipj48"]
-[ext_resource type="Script" path="res://modes/horror/horror_director.gd" id="6_r7vpy"]
+[ext_resource type="Script" uid="uid://b2hf5m35boapg" path="res://modes/horror/horror_interactable.gd" id="3_godel"]
+[ext_resource type="Script" uid="uid://b5c4bctibo3s8" path="res://modes/horror/monster_ai.gd" id="4_t0dw3"]
+[ext_resource type="Script" uid="uid://2hnyp7novu1p" path="res://modes/horror/horror_audio.gd" id="5_ipj48"]
+[ext_resource type="Script" uid="uid://d0ext85wdvjft" path="res://modes/horror/horror_director.gd" id="6_r7vpy"]
 [ext_resource type="NavigationMesh" path="res://modes/horror/chase_navmesh.res" id="7_pmwfu"]
 
 [sub_resource type="Environment" id="Environment_smges"]

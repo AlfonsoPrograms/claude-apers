@@ -141,6 +141,22 @@ extends Resource
 ## Extra vignette intensity added while the monster is actively in Chase state.
 @export var vignette_chase_boost := 0.22
 
+@export_group("Blast Doors")
+## Max hand distance (m) to press a blast door wall button.
+@export var blast_door_button_range := 0.65
+## Speed (m/s) when a blast door opens upward.
+@export var blast_door_open_speed := 1.9
+## Speed (m/s) when a blast door slams shut downward.
+@export var blast_door_close_speed := 3.6
+## Height (m) a blast door slides up when open.
+@export var blast_door_open_height := 2.02
+## Minimum cooldown (s) between button toggles on the same blast door.
+@export var blast_door_cooldown := 0.6
+## Seconds a monster pounds a closed blast door before forcing it open.
+@export var blast_door_monster_breach_time := 2.2
+## Hearing radius (m) of a blast door slamming shut (monster can hear it!).
+@export var noise_blast_door_radius := 14.0
+
 @export_group("Audio")
 ## Distance (m) where heartbeat starts becoming audible.
 @export var heartbeat_start_dist := 13.0
@@ -156,5 +172,9 @@ extends Resource
 @export var monster_breath_max_dist := 20.0
 ## Max audible distance (m) for monster footsteps.
 @export var monster_step_max_dist := 24.0
+## Minimum delay (s) between subtle ambient haunted facility sounds (creaks/groans/distant knocks).
+@export var ambient_cue_min_interval := 6.5
+## Maximum delay (s) between subtle ambient haunted facility sounds.
+@export var ambient_cue_max_interval := 14.0
 ## Size of pooled one-shot AudioStreamPlayer3D nodes.
-@export var audio_pool_size := 12
+@export var audio_pool_size := 14
