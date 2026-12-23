@@ -3,9 +3,9 @@ extends Node3D
 ## It only shows and changes what the session (main.gd) and VoiceChat hold.
 ## Local origin is on the floor, and the player stands on its +Z side.
 
-enum Page { HOST, JOIN, COLOR, MIC, SETTINGS }
+enum Page { HOST, JOIN, NAME, COLOR, MIC, SETTINGS }
 
-const PAGE_NAMES := ["HOST", "JOIN", "COLOR", "MIC", "SETTINGS"]
+const PAGE_NAMES := ["HOST", "JOIN", "NAME", "COLOR", "MIC", "SETTINGS"]
 const SLIDERS := {"master": "ALL SOUND", "hands": "HAND HITS", "voices": "FRIENDS", "mic": "MY MIC", "vibration": "VIBRATION"}
 const ROWS := ["1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM."]
 const KEY := 0.058
@@ -22,6 +22,7 @@ const CASE := Color(0.5, 0.48, 0.42)
 
 var page := Page.HOST
 var entry := ""
+var name_entry := ""
 
 var _main: Node
 var _entry_is_old := true             # remembered or already tried, replaced by the first letter typed
@@ -33,6 +34,7 @@ var _big: Label3D
 var _text: Label3D
 var _hint: Label3D
 var _swatch: MeshInstance3D
+var _badges: Array[Sprite3D] = []     # ours, on the NAME page
 var _swatch_mat: StandardMaterial3D
 var _start: PokeButton
 var _leave: PokeButton
@@ -57,6 +59,7 @@ func _ready() -> void:
 	entry = LanAddress.last_code()
 	_rgb = _main.my_rgb.duplicate()
 	_main.session_changed.connect(_on_session_changed)
+	_main.people_changed.connect(_refresh)
 	if _main.session == _main.Session.JOINED:
 		page = Page.JOIN
 	_refresh()
@@ -73,10 +76,11 @@ func _process(delta: float) -> void:
 
 func press_key(key: String) -> void:
 	match key:
-		"HOST", "JOIN", "COLOR", "MIC", "SETTINGS":
+		"HOST", "JOIN", "NAME", "COLOR", "MIC", "SETTINGS":
 			page = PAGE_NAMES.find(key) as Page
 			_rgb_index = 0
 			_entry_is_old = true
+			name_entry = _main.my_name
 		"START":
 			_main.start_round()
 		"LEAVE":
@@ -92,6 +96,8 @@ func press_key(key: String) -> void:
 func _type(key: String) -> void:
 	if page == Page.HOST and key == "O":
 		_main.host_online()   # does nothing if already in a session
+	elif page == Page.HOST and key.is_valid_int():
+		_main.choose_round(key.to_int() - 1)
 	elif page == Page.JOIN and _main.session == _main.Session.OFFLINE:
 		if _entry_is_old:
 			entry = ""
@@ -102,6 +108,9 @@ func _type(key: String) -> void:
 			entry = ""
 		if entry.length() < (OnlinePeer.CODE_LENGTH if is_letter else MAX_ENTRY):
 			entry += key
+	elif page == Page.NAME:
+		name_entry = _main.clean_name(("" if _entry_is_old else name_entry) + key)
+		_entry_is_old = false
 	elif page == Page.COLOR and key.is_valid_int():
 		_rgb[_rgb_index] = key.to_int()
 		_rgb_index = (_rgb_index + 1) % 3
@@ -110,6 +119,9 @@ func _type(key: String) -> void:
 func _delete() -> void:
 	if page == Page.JOIN:
 		entry = "" if _entry_is_old else entry.left(-1)
+		_entry_is_old = false
+	elif page == Page.NAME:
+		name_entry = name_entry.left(-1)
 		_entry_is_old = false
 	elif page == Page.COLOR:
 		_rgb_index = 0
@@ -121,6 +133,10 @@ func _enter() -> void:
 		Page.JOIN:
 			_main.join(entry)
 			_entry_is_old = true   # after a wrong code, just type the next one
+		Page.NAME:
+			_main.set_my_name(name_entry)
+			name_entry = _main.my_name
+			_entry_is_old = true
 		Page.MIC:
 			VoiceChat.toggle_mic_mute()
 
@@ -133,6 +149,14 @@ func _on_session_changed() -> void:
 		page = Page.HOST
 	_refresh()
 
+# "GAME:  1 [CHASE]   2  DREAMCORE", the brackets mark the chosen one
+func _games() -> String:
+	var parts: Array[String] = []
+	for i in _main.round_modes.size():
+		var m: GameMode = _main.round_modes[i]
+		parts.append(("%d [%s]" if m == _main.round_mode else "%d  %s ") % [i + 1, m.display_name.to_upper()])
+	return "GAME:  " + "  ".join(parts)
+
 func _refresh() -> void:
 	if _main == null:
 		return
@@ -143,6 +167,7 @@ func _refresh() -> void:
 	_text.text = _main.status.to_upper()
 	_swatch.visible = page == Page.COLOR
 	_settings.visible = page == Page.SETTINGS
+	_show_badges(_main.account.badges if page == Page.NAME else [])
 	_title.text = "PARTY APERS   %s" % PAGE_NAMES[page]
 	if hosting or s == _main.Session.JOINED:
 		_title.text += "   %d/%d PLAYERS" % [_main.player_count, _main.round_mode.max_players]
@@ -151,15 +176,15 @@ func _refresh() -> void:
 		Page.HOST:
 			if hosting and _main.online_code != "":
 				_big.text = _main.online_code
-				_hint.text = "WORKS FROM ANYWHERE\nGREEN KEY STARTS CHASE"
+				_hint.text = "WORKS FROM ANYWHERE\n" + _games() + "\nGREEN KEY STARTS"
 			elif hosting:
 				var mine := LanAddress.mine()
 				_big.text = LanCode.encode(mine) if mine != "" else "NO WI-FI"
-				_hint.text = ("ADDRESS %s\n" % mine if mine != "" else "") + "GREEN KEY STARTS CHASE"
+				_hint.text = ("ADDRESS %s\n" % mine if mine != "" else "") + _games() + "\nGREEN KEY STARTS"
 			elif offline:
-				_hint.text = "ENTER: HOST ON YOUR WI-FI\nO: HOST ONLINE\nGREEN KEY: PLAY ALONE"
+				_hint.text = "ENTER: HOST ON WI-FI   O: HOST ONLINE\n" + _games() + "\nGREEN KEY: PLAY ALONE"
 				if _text.text == "":
-					_text.text = "WELCOME, APE"
+					_text.text = "WELCOME, %s" % _main.my_name
 			elif s == _main.Session.OPENING:
 				_hint.text = "RED KEY CANCELS"
 			else:
@@ -172,6 +197,13 @@ func _refresh() -> void:
 				_hint.text = "YOU ARE HOSTING\nRED KEY CLOSES YOUR ROOM"
 			else:
 				_hint.text = "RED KEY LEAVES"
+		Page.NAME:
+			_big.text = name_entry if name_entry != "" else "_"
+			_text.text = ""
+			_hint.text = "SAVED. FRIENDS SEE IT ABOVE YOUR HEAD" if name_entry == _main.my_name else "ENTER SAVES THE NAME"
+			if name_entry == _main.my_name and _entry_is_old:
+				_hint.text = "TYPE A NEW NAME, THEN ENTER"
+			_hint.text += "\nPLAYER ID %s" % _main.account.my_id().to_upper()
 		Page.COLOR:
 			_big.text = "%d %d %d" % _rgb
 			_text.text = "RED  GREEN  BLUE"
@@ -192,13 +224,32 @@ func _refresh() -> void:
 				(_sliders[key] as PokeSlider).value = GameSettings.get_value(key)
 				_percents[key].text = "%d" % roundi(GameSettings.get_value(key) * 100.0)
 
-	_big.font_size = 76 if _big.text.length() > 7 else 112 if page <= Page.JOIN and _big.text.length() == 5 else 150
+	_big.font_size = 60 if _big.text.length() > 10 else 76 if _big.text.length() > 7 else 112 if page <= Page.JOIN and _big.text.length() == 5 else 150
 	_start.lit = _main.can_start_round()
 	_leave.lit = not offline
 	for i in PAGE_NAMES.size():
 		(_keys[PAGE_NAMES[i]] as PokeButton).lit = i == page
 
 # ---------------------------------------------------------------- construction
+
+func _show_badges(badges: Array) -> void:
+	for s in _badges:
+		s.queue_free()
+	_badges.clear()
+	for b: String in badges:
+		var texture := NameTag.badge_texture(b)
+		if texture == null:
+			continue
+		var s := Sprite3D.new()
+		s.texture = texture
+		s.pixel_size = 0.0036
+		s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		s.shaded = false
+		s.position = Vector3(0, 0.735, -0.16)
+		add_child(s)
+		_badges.append(s)
+	for i in _badges.size():
+		_badges[i].position.x = (i - (_badges.size() - 1) * 0.5) * 0.14
 
 func _build_case() -> void:
 	# Solid parts stay well below the keys, so typing never pushes the player around.
@@ -244,7 +295,7 @@ func _build_keys() -> void:
 	_key("DEL", "DEL", Vector2(-0.115, -0.132), Vector2(0.16, KEY), KEYCAP_SIDE, 28)
 	_key("ENTER", "ENTER", Vector2(0.08, -0.132), Vector2(0.22, KEY), KEYCAP_SIDE, 28)
 	for i in PAGE_NAMES.size():
-		_key(PAGE_NAMES[i], PAGE_NAMES[i], Vector2(0.42, 0.126 - i * 0.063), Vector2(0.1, 0.054), KEYCAP_SIDE, 24 if PAGE_NAMES[i].length() < 7 else 18)
+		_key(PAGE_NAMES[i], PAGE_NAMES[i], Vector2(0.42, 0.135 - i * 0.054), Vector2(0.1, 0.047), KEYCAP_SIDE, 24 if PAGE_NAMES[i].length() < 7 else 18)
 	_start = _key("START", "START", Vector2(-0.42, 0.062), Vector2(0.1, 0.14), GO, 28)
 	_leave = _key("LEAVE", "LEAVE", Vector2(-0.42, -0.095), Vector2(0.1, 0.1), STOP, 26)
 

@@ -37,6 +37,7 @@ var _armed: Array[bool] = [false, false]
 var _rig: PlayerRig
 
 func _ready() -> void:
+	add_to_group("poke_buttons")
 	if not _meshes.has(size):
 		var box := BoxMesh.new()
 		box.size = Vector3(size.x, size.y, THICKNESS)
@@ -72,6 +73,9 @@ func _apply_look() -> void:
 	_label.modulate = Color.WHITE if lit or color.get_luminance() < 0.5 else Color(0.08, 0.08, 0.08)
 
 func _process(delta: float) -> void:
+	if not is_visible_in_tree():
+		_armed = [false, false]   # must be approached again once it shows
+		return
 	if _rig == null or not is_instance_valid(_rig):
 		_rig = get_tree().get_first_node_in_group("player_rig") as PlayerRig
 		if _rig == null:
@@ -102,7 +106,7 @@ func _update_hand(i: int, p: Vector3) -> bool:
 	return false
 
 func _on_right_button(action: String) -> void:
-	if action != "trigger_click" or not _rig.debug_desktop:
+	if action != "trigger_click" or not _rig.debug_desktop or not is_visible_in_tree():
 		return
 	var from := to_local(_rig.camera.global_position)
 	var dir := to_local(_rig.camera.global_position - _rig.camera.global_basis.z) - from

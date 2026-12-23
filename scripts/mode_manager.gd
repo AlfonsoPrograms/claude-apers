@@ -43,11 +43,11 @@ func load_mode(mode: GameMode, slot: int = 0) -> bool:
 	if not is_instance_valid(mount):
 		push_warning("ModeManager.mount is not set; falling back to current_scene.")
 	_instance = mode.scene.instantiate()
+	_slot = slot
 	target_parent.add_child(_instance)
 	if _instance.has_signal("finished"):
 		_instance.connect("finished", func(result: StringName) -> void: mode_finished.emit(mode, result))
 
-	_slot = slot
 	_place_rigs(slot)
 	_set_flashlight(mode.flashlight_available)
 	return true
@@ -84,6 +84,14 @@ func move_to_spawn(slot: int) -> void:
 		return
 	_slot = slot
 	await reveal()
+
+# The root of the running mode's scene.
+func get_mode_node() -> Node:
+	return _instance if is_instance_valid(_instance) else null
+
+# The spawn point this player was given last. When a mode starts, that is the player's own number.
+func get_slot() -> int:
+	return _slot
 
 # True from the start of a fade out until movement is given back.
 func is_busy() -> bool:

@@ -8,3 +8,4 @@ extends Resource
 @export var min_players := 1
 @export var max_players := 4
 @export var flashlight_available := false
+@export var win_text := "You escaped!"

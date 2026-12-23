@@ -2,6 +2,8 @@
 	"name": "party-apers-online",
 	"main": "src/worker.js",
 	"compatibility_date": "2026-01-01",
-	"durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
-	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+	"durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }, { "name": "BADGES", "class_name": "Badges" }] },
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["Badges"] }],
+	// Player ids with the owner badge and the admin panel, separated by commas. Not secret: the NAME page shows them.
+	"vars": { "OWNER_IDS": "94687d871391393728b0" }
 }

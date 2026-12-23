@@ -1,6 +1,7 @@
 class_name PlayerPrefs
 extends RefCounted
-## Small choices remembered on this device: last address joined, gorilla color.
+## Small choices remembered on this device: last address joined, name, gorilla color,
+## and the secret key that proves who this player is (see PlayerAccount).
 
 static var path := "user://player.cfg"
 

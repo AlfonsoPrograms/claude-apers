@@ -187,3 +187,71 @@ def shot(path, eye, at, lens=50, res=(700, 700), bg=.05):
     cam.data.lens = lens; cam.location = b(eye); cam.rotation_euler = (b(at) - b(eye)).to_track_quat('-Z', 'Y').to_euler()
     sc.render.engine = 'BLENDER_EEVEE'; sc.render.resolution_x, sc.render.resolution_y = res; sc.render.filepath = path; sc.view_settings.view_transform = 'Standard'
     with bpy.context.temp_override(window=bpy.context.window_manager.windows[0], scene=sc): bpy.ops.render.render(write_still=True, scene=sc.name)
+
+# ---------------------------------------------------------------- skeletons and animation
+def make_rig(name, bones, no_deform, iks):
+    """bones: {name: (head, tail, parent)}. iks: (end of a two-bone chain, its target, the bone that copies the target's rotation)"""
+    ad = bpy.data.armatures.new(name); ad["ape"] = 1; arm = bpy.data.objects.new(name, ad); bpy.context.scene.collection.objects.link(arm); vl = bpy.context.view_layer; vl.update()
+    for o in [o for o in vl.objects if o]: o.select_set(False)
+    arm.select_set(True); vl.objects.active = arm
+    with ops_ctx(arm):
+        bpy.ops.object.mode_set(mode='EDIT')
+        for k, (h, t, par) in bones.items():
+            e = ad.edit_bones.new(k); e.head = b(h); e.tail = b(t); e.use_deform = no_deform not in k
+            if par: e.parent = ad.edit_bones[par]
+        bpy.ops.object.mode_set(mode='POSE')
+        for k in (".L", ".R"):
+            for a, t, h in iks:
+                q = arm.pose.bones[a + k].constraints.new('IK'); q.target = arm; q.subtarget = t + k; q.chain_count = 2
+                q = arm.pose.bones[h + k].constraints.new('COPY_ROTATION'); q.target = arm; q.subtarget = t + k
+        bpy.ops.object.mode_set(mode='OBJECT')
+    return arm
+
+def skin(ob, names, bones, radii, rigid, soft):
+    """weights from the distance to each bone. rigid: {part: bone} for parts that follow one bone"""
+    co = np.empty(len(ob.data.vertices) * 3); ob.data.vertices.foreach_get("co", co); co = co.reshape(-1, 3); vp = np.zeros(len(co), int)
+    for poly, pt in zip(ob.data.polygons, ob.data.attributes["part"].data):
+        for v in poly.vertices: vp[v] = pt.value
+    keys = list(radii); D = []
+    for k in keys:
+        h, t = np.array(b(bones[k][0])), np.array(b(bones[k][1])); d = t - h; u = ((co - h) @ d / (d @ d)).clip(0, 1); q = np.linalg.norm(co - h - u[:, None] * d, axis=1) - radii[k]
+        if k.endswith((".L", ".R")): q = q + np.where((co[:, 0] > 0) == k.endswith(".L"), 0, .5)
+        D.append(q)
+    D = np.array(D); wt = np.exp(-(D - D.min(0)) / soft); wt[wt < .04] = 0
+    for v in range(wt.shape[1]): wt[np.argsort(wt[:, v])[:-4], v] = 0
+    wt /= wt.sum(0); G = {k: ob.vertex_groups.new(name=k) for k in keys + sorted(set(rigid.values()) - set(keys))}
+    for v in range(len(co)):
+        r = rigid.get(names[vp[v]])
+        if r: G[r].add([v], 1.0, 'REPLACE')
+        else:
+            for i in np.nonzero(wt[:, v])[0]: G[keys[i]].add([v], float(wt[i, v]), 'REPLACE')
+
+def bake_action(rig, name, T, fn, step=2, loop=True):
+    """fn(t) -> (rotations in degrees around Godot axes, locations in metres). t runs 0..1 for loops, else seconds"""
+    rest = {k.name: k.bone.matrix_local.to_3x3() for k in rig.pose.bones}
+    old = bpy.data.actions.get(name)
+    if old: bpy.data.actions.remove(old)
+    act = bpy.data.actions.new(name); act["ape"] = 1; act.use_fake_user = True; rig.animation_data_create(); rig.animation_data.action = act; n = round(T * 30); prev = {}
+    for f in sorted(set(list(range(0, n, step)) + [n])):
+        rot, loc = fn((f / n) if loop else f / 30)
+        for pb in rig.pose.bones:
+            k = pb.name; M = rest[k]; pb.rotation_mode = 'QUATERNION'; q = (M.inverted() @ _rot([math.radians(a) for a in rot.get(k, (0, 0, 0))]).to_3x3() @ M).to_quaternion()
+            if k in prev and prev[k].dot(q) < 0: q.negate()
+            prev[k] = q; pb.rotation_quaternion = q; pb.keyframe_insert("rotation_quaternion", frame=f, group=k)
+            if k == "hips" or "_ik" in k: pb.location = M.inverted() @ b(loc.get(k, (0, 0, 0))); pb.keyframe_insert("location", frame=f, group=k)
+    act.use_frame_range = True; act.frame_start = 0; act.frame_end = n; act.use_cyclic = loop
+
+def export_rigged(scene, prefix, actions, path):
+    """actions: {name in the .glb: action in Blender}"""
+    sc = bpy.data.scenes[scene]
+    for q in bpy.context.window_manager.windows: q.scene = sc
+    bpy.context.view_layer.update(); obs = [o for o in sc.objects if o.name.startswith(prefix)]; rig = next(o for o in obs if o.type == 'ARMATURE'); ad = rig.animation_data
+    for t in list(ad.nla_tracks): ad.nla_tracks.remove(t)
+    cur = ad.action
+    for n, a in actions.items(): t = ad.nla_tracks.new(); t.name = n; t.strips.new(n, 0, bpy.data.actions[a]); t.mute = True
+    ad.action = None
+    for o in sc.objects: o.select_set(o in obs)
+    with bpy.context.temp_override(window=bpy.context.window_manager.windows[0], scene=sc, active_object=rig, selected_objects=obs):
+        bpy.ops.export_scene.gltf(filepath=path, use_selection=True, use_active_scene=True, export_materials='PLACEHOLDER', export_yup=True, export_def_bones=True, export_animations=True,
+            export_animation_mode='NLA_TRACKS', export_force_sampling=True, export_optimize_animation_size=True, export_skins=True)
+    ad.action = cur; print("exported", path)

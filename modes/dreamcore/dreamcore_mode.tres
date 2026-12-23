@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="GameMode" format=3]
+
+[ext_resource type="Script" uid="uid://cvp4xsf4yngjv" path="res://scripts/game_mode.gd" id="1_gm"]
+[ext_resource type="PackedScene" path="res://modes/dreamcore/dreamcore.tscn" id="2_scene"]
+
+[resource]
+script = ExtResource("1_gm")
+id = &"dreamcore"
+display_name = "Dreamcore"
+section = "horror"
+scene = ExtResource("2_scene")
+flashlight_available = true
+win_text = "You woke up!"

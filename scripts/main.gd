@@ -4,6 +4,8 @@ extends Node3D
 ## so the monster and other synced nodes already exist on every client when the host starts sending.
 
 signal session_changed
+signal people_changed            # someone's name or badges
+signal admin_message(text: String)   # what became of the last thing done in the admin panel
 
 enum Session { OFFLINE, JOINING, JOINED, HOSTING, OPENING }   # OPENING: waiting for an online code
 
@@ -13,19 +15,31 @@ const JOIN_TIMEOUT := 8.0
 const REFUSE_DELAY := 0.5        # lets the reason arrive before the connection closes
 const LOAD_TIMEOUT := 15.0
 const HEAD_POSE_TIMEOUT := 10.0
+const HEADSET_AUDIO := "Oculus Virtual Audio Device"
+const MAX_NAME := 12
+const TICKET_TRIES := 3
+const TICKET_WAIT := 3.0
 
 @export var lobby_mode: GameMode
-@export var round_mode: GameMode
+@export var round_modes: Array[GameMode] = []   # the games the lobby computer offers, in order
 @export var port := 7777   # UDP
 @export var online_url := ""   # address of the code server (server/online), for example wss://name.workers.dev
 
 @onready var players: Node3D = $Players
 @onready var level_mount: Node3D = $Level
 
+var round_mode: GameMode         # the game the next round will be
 var session := Session.OFFLINE
 var status := ""                 # one line shown on the lobby panel
 var player_count := 1
 var my_rgb: Array[int] = [5, 5, 5]   # 0 to 9 each, chosen at the lobby computer
+
+var my_name := ""
+var account: PlayerAccount
+var _room := ""                   # name of this session, tickets only work inside it
+var _salt := ""                   # the random part of it, chosen by the host
+var _typed_code := ""             # the online code we joined with
+var _people: Dictionary = {}      # peer id -> {name, ticket, id, badges}. id and badges only once the server confirmed them
 
 var _slots: Dictionary = {1: 0}   # peer id -> spawn point index
 var _colors: Dictionary = {}      # peer id -> Color, other players only
@@ -39,7 +53,14 @@ var _waiting_avatar: Node         # our offline avatar while a connection is bei
 
 func _ready() -> void:
 	add_to_group("session")
+	round_mode = round_modes[0]
 	_load_color()
+	_load_name()
+	account = PlayerAccount.new()
+	account.url = online_url.replace("wss://", "https://").replace("ws://", "http://")
+	add_child(account)
+	account.changed.connect(people_changed.emit)
+	account.get_ticket()              # tells us our own badges
 	GameSettings.load_saved()
 	var spawner := MultiplayerSpawner.new()
 	spawner.name = "Spawner"
@@ -53,6 +74,8 @@ func _ready() -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		get_viewport().use_xr = true
 		_match_refresh_rate(xr)
+		_use_headset_audio()
+		xr.session_focussed.connect(_use_headset_audio)   # again after the link to the PC dropped
 		xr.refresh_rate_changed.connect(func(_rate: float = 0.0) -> void: _match_refresh_rate(xr))
 	else:
 		print("OpenXR not initialized")
@@ -69,6 +92,7 @@ func _ready() -> void:
 	var rig := RIG.instantiate() as PlayerRig
 	add_child(rig)
 	rig.add_child(HandFeedback.new())
+	add_child(AdminPanel.new())
 	_spawn_avatar(1)
 
 	ModeManager.fade_to(1.0, 0.0)
@@ -83,6 +107,23 @@ func _wait_for_head_pose(rig: PlayerRig) -> void:
 	var deadline := Time.get_ticks_msec() + int(HEAD_POSE_TIMEOUT * 1000.0)
 	while rig.camera.position.is_zero_approx() and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
+
+# Windows sends sound to its default device, which can be anything that is plugged in, even a gamepad.
+# Quest Link has its own speakers and microphone, so those are chosen by name. Other headsets keep the default.
+func _use_headset_audio() -> void:
+	var speakers := _headset_device(AudioServer.get_output_device_list())
+	if speakers != "" and AudioServer.output_device != speakers:
+		AudioServer.output_device = speakers
+	var microphone := _headset_device(AudioServer.get_input_device_list())
+	if microphone != "" and AudioServer.input_device != microphone:
+		AudioServer.input_device = microphone
+	print("Headset speakers: %s, microphone: %s" % [speakers if speakers != "" else "Windows default", microphone if microphone != "" else "Windows default"])
+
+static func _headset_device(devices: PackedStringArray) -> String:
+	for device in devices:
+		if device.contains(HEADSET_AUDIO):
+			return device
+	return ""
 
 func _match_refresh_rate(xr: OpenXRInterface) -> void:
 	_apply_rate(xr.get_display_refresh_rate())
@@ -150,7 +191,10 @@ func _start_hosting(peer: MultiplayerPeer) -> void:
 	multiplayer.multiplayer_peer = peer
 	session = Session.HOSTING
 	_slots = {1: 0}
+	_salt = PlayerAccount.random_salt()
+	_room = PlayerAccount.room_name(online_code, _salt)
 	_spawn_avatar(1)
+	_introduce()
 	_set_status("Your code. Give it to your friends.")
 
 # typed: a 4-letter Wi-Fi code, a 5-letter online code or a full address
@@ -183,6 +227,7 @@ func _join_online(code: String) -> void:
 		_set_status("Could not reach the online server.")
 		return
 	_online = peer
+	_typed_code = code
 	_start_joining(peer)
 
 func _start_joining(peer: MultiplayerPeer) -> void:
@@ -203,6 +248,11 @@ func leave() -> void:
 	if session != Session.OFFLINE:
 		_end_session("You left the session.")
 
+func choose_round(index: int) -> void:
+	if can_start_round() and index >= 0 and index < round_modes.size():
+		round_mode = round_modes[index]
+		session_changed.emit()
+
 func start_round() -> void:
 	if can_start_round():
 		_change_mode(round_mode, "")
@@ -220,10 +270,12 @@ func _on_peer_connected(id: int) -> void:
 		slot += 1
 	_slots[id] = slot
 	_spawn_avatar(id)
-	_welcome.rpc_id(id, slot)
+	_welcome.rpc_id(id, slot, _salt)
 	_player_color.rpc_id(id, 1, color_of(1))
 	for other: int in _colors:
 		_player_color.rpc_id(id, other, _colors[other])
+	for other: int in _people:
+		_player_info.rpc_id(id, other, _people[other].name, _people[other].ticket)
 	_share_player_count()
 
 # refuse_new_connections is not used: it leaves the other side believing it is connected.
@@ -240,6 +292,7 @@ func _on_peer_disconnected(id: int) -> void:
 	_pending.erase(id)
 	_slots.erase(id)
 	_colors.erase(id)
+	_people.erase(id)
 	var avatar := players.get_node_or_null(str(id))
 	if avatar != null:
 		avatar.queue_free()
@@ -270,6 +323,9 @@ func _end_session(message: String) -> void:
 	_pending.clear()
 	_slots = {1: 0}
 	_colors.clear()
+	_people.clear()
+	_room = ""
+	_typed_code = ""
 	player_count = 1
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	if old_peer != null:
@@ -289,12 +345,14 @@ func _refused(reason: String) -> void:
 	_end_session.call_deferred(reason)
 
 @rpc("authority", "call_remote", "reliable")
-func _welcome(slot: int) -> void:
+func _welcome(slot: int, salt: String) -> void:
 	if session != Session.JOINING:
 		return
 	session = Session.JOINED
 	_set_status("Connected. Waiting for the host to start.")
 	_submit_color.rpc_id(1, color_of(multiplayer.get_unique_id()))
+	_room = PlayerAccount.room_name(_typed_code, salt)
+	_introduce()
 	ModeManager.move_to_spawn(slot)
 
 func _share_player_count() -> void:
@@ -315,7 +373,7 @@ func _set_status(text: String) -> void:
 func _on_mode_finished(mode: GameMode, result: StringName) -> void:
 	if session == Session.JOINED or mode != round_mode:
 		return   # clients stay black until the host moves everyone
-	_change_mode(lobby_mode, "You escaped!" if result == &"won" else "It got you. Try again?")
+	_change_mode(lobby_mode, mode.win_text if result == &"won" else "It got you. Try again?")
 
 func _change_mode(mode: GameMode, message: String) -> void:
 	if _changing:
@@ -354,7 +412,10 @@ func _change_mode(mode: GameMode, message: String) -> void:
 func _load_mode_on_client(mode_id: StringName, epoch: int, slots: Dictionary, message: String) -> void:
 	if session != Session.JOINED:
 		return
-	var mode := lobby_mode if mode_id == lobby_mode.id else round_mode
+	var mode := lobby_mode
+	for m in round_modes:
+		if m.id == mode_id:
+			mode = m
 	_epoch = epoch
 	status = message if message != "" else status
 	if not await ModeManager.load_mode(mode, slots.get(multiplayer.get_unique_id(), 0)):
@@ -417,6 +478,207 @@ func _submit_color(color: Color) -> void:
 func _player_color(id: int, color: Color) -> void:
 	_colors[id] = color
 	_paint(id)
+
+# ---------------------------------------------------------------- names and badges
+
+static func clean_name(text: String) -> String:
+	var out := ""
+	for c in text.to_upper().left(MAX_NAME * 2):
+		if c >= "A" and c <= "Z" or c >= "0" and c <= "9" or c == ".":
+			out += c
+	return out.left(MAX_NAME)
+
+func _load_name() -> void:
+	var saved: Variant = PlayerPrefs.read("name", "")
+	my_name = clean_name(saved) if saved is String else ""
+	if my_name == "":
+		my_name = "APE%04d" % randi_range(0, 9999)
+		PlayerPrefs.write("name", my_name)
+
+func set_my_name(text: String) -> void:
+	if clean_name(text) == "":
+		return
+	my_name = clean_name(text)
+	PlayerPrefs.write("name", my_name)
+	var me := multiplayer.get_unique_id()
+	if _people.has(me):
+		_tell_everyone(_people[me].ticket)
+	people_changed.emit()
+
+func name_of(id: int) -> String:
+	return my_name if _is_me(id) else str(_people.get(id, {}).get("name", ""))
+
+func badges_of(id: int) -> Array[String]:
+	var none: Array[String] = []
+	return account.badges if _is_me(id) else _people.get(id, {}).get("badges", none)
+
+func _is_me(id: int) -> bool:
+	return session == Session.OFFLINE or session == Session.JOINING or session == Session.OPENING or id == multiplayer.get_unique_id()
+
+# Everyone in this session, the host first
+func peers_here() -> Array[int]:
+	var out: Array[int] = []
+	for a in players.get_children():
+		if not a.is_queued_for_deletion():
+			out.append(String(a.name).to_int())
+	out.sort()
+	return out
+
+# The name goes out at once, the proof of who we are follows when the server has answered.
+func _introduce() -> void:
+	var room := _room
+	_tell_everyone("")
+	for i in TICKET_TRIES:
+		var ticket := await account.get_ticket(room, multiplayer.get_unique_id())
+		if room != _room:
+			return
+		if ticket != "":
+			_tell_everyone(ticket)
+			return
+		await get_tree().create_timer(TICKET_WAIT).timeout
+		if room != _room:
+			return
+
+func _tell_everyone(ticket: String) -> void:
+	if session == Session.HOSTING:
+		_learn(1, my_name, ticket)
+		_player_info.rpc(1, my_name, ticket)
+	elif session == Session.JOINED:
+		_learn(multiplayer.get_unique_id(), my_name, ticket)
+		_submit_info.rpc_id(1, my_name, ticket)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _submit_info(player_name: String, ticket: String) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if session != Session.HOSTING or not _slots.has(id):
+		return
+	_learn(id, player_name, ticket)
+	_player_info.rpc(id, _people[id].name, _people[id].ticket)
+
+@rpc("authority", "call_remote", "reliable")
+func _player_info(id: int, player_name: String, ticket: String) -> void:
+	if id != multiplayer.get_unique_id():
+		_learn(id, player_name, ticket)
+
+func _learn(id: int, player_name: String, ticket: String) -> void:
+	var known: Dictionary = _people.get(id, {})
+	var same: bool = ticket != "" and known.get("ticket", "") == ticket
+	var none: Array[String] = []
+	_people[id] = {"name": clean_name(player_name), "ticket": ticket.left(200),
+			"id": known.id if same else "", "badges": known.badges if same else none}
+	_show_person(id)
+	if not same and ticket != "" and not _is_me(id):
+		_look_up(id)
+
+# Every device asks the server itself, so no player, not even the host, can hand out fake badges.
+func _look_up(id: int) -> void:
+	var room := _room
+	var ticket: String = _people[id].ticket
+	var found := {}
+	for i in TICKET_TRIES:
+		found = await account.check(ticket, room, id)
+		if room != _room or _people.get(id, {}).get("ticket", "") != ticket:
+			return
+		if not found.is_empty():
+			break
+		await get_tree().create_timer(TICKET_WAIT).timeout
+		if room != _room or _people.get(id, {}).get("ticket", "") != ticket:
+			return
+	if found.is_empty():
+		return
+	_people[id].id = found.id
+	_people[id].badges = found.badges
+	_show_person(id)
+
+func _show_person(id: int) -> void:
+	var avatar := players.get_node_or_null(str(id))
+	if avatar != null:
+		avatar.set_tag(name_of(id), badges_of(id))
+	people_changed.emit()
+
+# ---------------------------------------------------------------- admin panel, for the owner only
+
+# The account id of a player, "" while the server has not confirmed them
+func account_of(id: int) -> String:
+	return account.id if _is_me(id) else str(_people.get(id, {}).get("id", ""))
+
+func give_badge(id: int, badge: String, on: bool) -> void:
+	var player := account_of(id)
+	var who := name_of(id)
+	if player == "":
+		admin_message.emit("%s HAS NO INTERNET ID YET" % who)
+		return
+	if not await account.give(player, badge, on):
+		admin_message.emit("THE SERVER DID NOT ANSWER. TRY AGAIN")
+		return
+	admin_message.emit(("%s NOW HAS THE %s BADGE" if on else "%s LOST THE %s BADGE") % [who, badge.to_upper()])
+	if session == Session.JOINED:
+		_ask_badges_again.rpc_id(1, id)
+	else:
+		_ask_badges_again(id)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ask_badges_again(id: int) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if session == Session.JOINED or sender != 0 and not badges_of(sender).has(PlayerAccount.OWNER):
+		return
+	if session == Session.HOSTING:
+		_badges_changed.rpc(id)
+	_badges_changed(id)
+
+@rpc("authority", "call_remote", "reliable")
+func _badges_changed(id: int) -> void:
+	if _is_me(id):
+		account.get_ticket()
+	elif _people.has(id) and _people[id].ticket != "":
+		_look_up(id)
+
+# [{id, label}] for what can happen right now. A mode adds its own with get_admin_events().
+func admin_events() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if in_lobby():
+		for m in round_modes:
+			out.append({"id": "play:" + m.id, "label": "PLAY " + m.display_name.to_upper()})
+	elif ModeManager.current != lobby_mode:
+		var mode := ModeManager.get_mode_node()
+		if mode != null and mode.has_method("get_admin_events"):
+			out.append_array(mode.get_admin_events())
+		out.append({"id": "end", "label": "END ROUND"})
+	return out
+
+func run_admin_event(event: String) -> void:
+	if not account.is_owner():
+		return
+	if session == Session.JOINED:
+		_request_admin_event.rpc_id(1, event)
+	else:
+		admin_message.emit(_do_admin_event(event))
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_admin_event(event: String) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if session == Session.HOSTING and badges_of(sender).has(PlayerAccount.OWNER):
+		_admin_result.rpc_id(sender, _do_admin_event(event))
+
+@rpc("authority", "call_remote", "reliable")
+func _admin_result(text: String) -> void:
+	admin_message.emit(text)
+
+func _do_admin_event(event: String) -> String:
+	if not admin_events().any(func(e: Dictionary) -> bool: return e.id == event) or _changing:
+		return "NOT RIGHT NOW"
+	if event.begins_with("play:"):
+		for i in round_modes.size():
+			if "play:" + round_modes[i].id == event:
+				choose_round(i)
+				start_round()
+		return "STARTING"
+	var mode := ModeManager.get_mode_node()
+	if event == "end":
+		mode.monster.stop_syncing()
+		_change_mode(lobby_mode, "The round was ended.")
+		return "ENDING THE ROUND"
+	return mode.run_admin_event(event)
 
 # ---------------------------------------------------------------- avatars
 

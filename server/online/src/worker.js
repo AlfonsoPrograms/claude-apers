@@ -1,6 +1,7 @@
 // Party Apers online codes. Runs on Cloudflare Workers (free plan).
 // Hands out a 5-letter code per room and passes packets between the host and the clients.
-// Nothing is stored or logged. scripts/net/online_peer.gd is the game side.
+// scripts/net/online_peer.gd is the game side.
+// Also remembers which player has which badge (scripts/net/player_account.gd). Nothing else is stored, nothing is logged.
 //
 // Packets inside a binary message, back to back, little endian:
 //   int32 peer (target from the host, sender towards everyone else), uint8 mode and channel, uint32 length, data
@@ -36,6 +37,7 @@ function randomCode() {
 
 export default {
 	async fetch(request, env) {
+		if (request.method === "POST") return env.BADGES.get(env.BADGES.idFromName("all")).fetch(request);
 		if (request.headers.get("Upgrade") !== "websocket") return new Response("Party Apers online codes are running.\n");
 		const url = new URL(request.url);
 		if (url.searchParams.get("v") !== PROTOCOL) return refuse(OLD_VERSION, "version");
@@ -136,5 +138,78 @@ export class Room extends DurableObject {
 		if (id === HOST) {
 			for (const s of this.ctx.getWebSockets()) if (s !== ws && s.readyState === WebSocket.OPEN) s.close(HOST_LEFT, "host left");
 		} else this.socket(HOST)?.send(JSON.stringify({ left: id }));
+	}
+}
+
+// Who has which badge. Every device makes its own secret key, and the player's id is the hash of that key,
+// so an id can be shown to anyone and nobody can pretend to own it.
+//   POST /ticket {key, room, peer}        -> {id, badges, ticket}   proof for the others in this room only
+//   POST /check  {ticket, room, peer}     -> {id, badges}
+//   POST /badge  {key, to, badge, on}     -> {id, badges}           owner only
+const GIVEABLE = ["og"];
+const KEY = /^[0-9a-f]{64}$/, ROOM_ID = /^[0-9a-f]{32}$/, PLAYER = /^[0-9a-f]{20}$/;
+const TICKET_LIFE = 12 * 3600 * 1000;
+const MAX_BODY = 1024;
+
+const text = new TextEncoder();
+const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const unhex = (s) => new Uint8Array(s.match(/../g).map((b) => parseInt(b, 16)));
+const json = (value, status = 200) => Response.json(value, { status });
+const playerId = async (key) => hex(await crypto.subtle.digest("SHA-256", text.encode(key))).slice(0, 20);
+
+export class Badges extends DurableObject {
+	isOwner(id) {
+		return (this.env.OWNER_IDS ?? "").split(",").map((s) => s.trim()).includes(id);
+	}
+
+	async badges(id) {
+		const given = (await this.ctx.storage.get(`badges:${id}`)) ?? [];
+		return this.isOwner(id) ? ["owner", ...given] : given;
+	}
+
+	// Signs tickets. Made once, never leaves the server.
+	async signer() {
+		let raw = await this.ctx.storage.get("signer");
+		if (!raw) {
+			raw = crypto.getRandomValues(new Uint8Array(32));
+			await this.ctx.storage.put("signer", raw);
+		}
+		return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+	}
+
+	async fetch(request) {
+		let q;
+		try {
+			const body = await request.text();
+			if (body.length > MAX_BODY) return json({ error: "too big" }, 413);
+			q = JSON.parse(body);
+		} catch { return json({ error: "bad data" }, 400); }
+		if (q === null || typeof q !== "object") return json({ error: "bad data" }, 400);
+		const inRoom = ROOM_ID.test(q.room) && Number.isInteger(q.peer);
+
+		switch (new URL(request.url).pathname) {
+			case "/ticket": {
+				if (!KEY.test(q.key) || !inRoom) return json({ error: "bad data" }, 400);
+				const id = await playerId(q.key), until = Date.now() + TICKET_LIFE;
+				const seal = await crypto.subtle.sign("HMAC", await this.signer(), text.encode(`${id}.${until}.${q.room}.${q.peer}`));
+				return json({ id, badges: await this.badges(id), ticket: `${id}.${until}.${hex(seal)}` });
+			}
+			case "/check": {
+				const [, id, until, seal] = /^([0-9a-f]{20})\.(\d{13})\.([0-9a-f]{64})$/.exec(q.ticket) ?? [];
+				if (!id || !inRoom || Number(until) < Date.now()) return json({ error: "bad ticket" }, 403);
+				const ok = await crypto.subtle.verify("HMAC", await this.signer(), unhex(seal), text.encode(`${id}.${until}.${q.room}.${q.peer}`));
+				return ok ? json({ id, badges: await this.badges(id) }) : json({ error: "bad ticket" }, 403);
+			}
+			case "/badge": {
+				if (!KEY.test(q.key) || !PLAYER.test(q.to) || !GIVEABLE.includes(q.badge)) return json({ error: "bad data" }, 400);
+				if (!this.isOwner(await playerId(q.key))) return json({ error: "not the owner" }, 403);
+				const has = ((await this.ctx.storage.get(`badges:${q.to}`)) ?? []).filter((b) => b !== q.badge);
+				if (q.on === true) has.push(q.badge);
+				if (has.length) await this.ctx.storage.put(`badges:${q.to}`, has);
+				else await this.ctx.storage.delete(`badges:${q.to}`);
+				return json({ id: q.to, badges: await this.badges(q.to) });
+			}
+		}
+		return json({ error: "not found" }, 404);
 	}
 }

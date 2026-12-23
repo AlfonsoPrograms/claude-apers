@@ -164,6 +164,23 @@ func _physics_process(delta: float) -> void:
 	_update_local_noise(delta)
 	_check_local_exit_zone()
 
+# --- Admin panel (host only) ---
+
+func get_admin_events() -> Array[Dictionary]:
+	return [{"id": "monster", "label": "SEND MONSTER"}, {"id": "light_flicker", "label": "FLICKER LIGHTS"}, {"id": "door_slam", "label": "DOOR SLAM"},
+			{"id": "whisper", "label": "WHISPER"}, {"id": "distant_bang", "label": "LOUD BANG"}]
+
+func run_admin_event(event: String) -> String:
+	var targets := _gather_player_targets().filter(func(t: Dictionary) -> bool: return not t.downed)
+	if targets.is_empty() or round_phase == RoundPhase.WON or round_phase == RoundPhase.LOST:
+		return "NOT RIGHT NOW"
+	var at: Vector3 = targets.pick_random().pos
+	if event == "monster":
+		monster.hear_noise(at, 1000.0, 3)
+		return "IT HEARD SOMETHING"
+	_rpc_play_fakeout.rpc(StringName(event), at + Vector3(_rng.randf_range(-4.0, 4.0), 1.0, _rng.randf_range(-4.0, 4.0)), false)
+	return "DONE"
+
 # --- Local rig wiring ---
 
 func _ensure_local_rig() -> void:

@@ -3,11 +3,13 @@
 [ext_resource type="Script" uid="uid://hyniyosq3o4y" path="res://scripts/main.gd" id="1_o5qli"]
 [ext_resource type="Resource" path="res://modes/horror/chase_mode.tres" id="2_start"]
 [ext_resource type="Resource" path="res://modes/lobby/lobby.tres" id="3_lobby"]
+[ext_resource type="Resource" path="res://modes/dreamcore/dreamcore_mode.tres" id="4_dream"]
+[ext_resource type="Script" path="res://scripts/game_mode.gd" id="5_mode"]
 
 [node name="Main" type="Node3D" unique_id=1574130165]
 script = ExtResource("1_o5qli")
 lobby_mode = ExtResource("3_lobby")
-round_mode = ExtResource("2_start")
+round_modes = Array[ExtResource("5_mode")]([ExtResource("2_start"), ExtResource("4_dream")])
 online_url = "wss://party-apers-online.party-apers.workers.dev"
 
 [node name="Level" type="Node3D" parent="." unique_id=187357431]

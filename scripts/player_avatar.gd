@@ -18,6 +18,7 @@ var net_fingers := Vector4.ZERO   # left trigger, left grip, right trigger, righ
 var net_flashlight := false       # lets the host's monster notice this player's light
 var model: GorillaModel
 var _flashlight: Flashlight
+var _tag: NameTag                 # other players only
 
 var rig: PlayerRig
 var _owns_rig := false
@@ -60,11 +61,22 @@ func _ready() -> void:
 	if session != null:
 		model.fur_color = session.color_of(name.to_int())
 	add_child(model)
+	if not _is_local:
+		_tag = NameTag.new()
+		_tag.top_level = true
+		_tag.hide()   # until we know where they are
+		add_child(_tag)
+		if session != null:
+			set_tag(session.name_of(name.to_int()), session.badges_of(name.to_int()))
 	for n in [body_vis, head_vis, left_vis, right_vis]:
 		n.hide()   # old primitive gorilla, replaced by GorillaModel
 
 func set_fur(color: Color) -> void:
 	model.fur_color = color
+
+func set_tag(player_name: String, badges: Array[String]) -> void:
+	if _tag != null:
+		_tag.show_player(player_name, badges)
 
 func _exit_tree() -> void:
 	VoiceChat.unregister_avatar(name.to_int())
@@ -102,6 +114,8 @@ func _process(delta: float) -> void:
 		right_vis.transform = right_vis.transform.interpolate_with(net_right, w)
 		_place_body()
 		_update_model(delta)
+		_tag.follow(head_vis.global_position)
+		_tag.show()
 
 func _read_fingers() -> Vector4:
 	if rig.debug_desktop:
