@@ -35,6 +35,7 @@ var _hand_was_touching: Array[bool] = [false, false]
 var _hands: Array[XRController3D] = []
 var _followers: Array[CharacterBody3D] = []
 var _touching: Array[bool] = [false, false]
+var _hand_seen: Array[bool] = [false, false]   # true once a controller has reported a position
 
 var _history: Array[Vector3] = []
 var _hist_idx := 0
@@ -78,12 +79,21 @@ func _make_follower() -> CharacterBody3D:
 	return f
 
 func _target(i: int) -> Vector3:
+	if not _hand_seen[i]:
+		if debug_desktop or _hands[i].get_has_tracking_data():
+			_hand_seen[i] = true
+		else:
+			# A controller that is still asleep sits at the tracking origin, far below the
+			# gorilla-sized player's floor. Hold the hand at the body until it wakes up.
+			return body_shape.global_position
 	return _hands[i].global_transform * hand_offset
 
-# Call after teleporting the rig so followers don't drag through geometry
+# Call after teleporting the rig so followers don't drag through geometry.
+# Each hand travels out from the body, so a floor or wall in between stops it on the player's side.
 func reset_followers() -> void:
 	for i in 2:
-		_followers[i].global_position = _target(i)
+		_followers[i].global_position = body_shape.global_position
+		_followers[i].move_and_collide(_target(i) - body_shape.global_position, false, 0.0000001, true)
 	_prev_pos = global_position
 
 # Teleports the rig so the bottom of its capsule rests at world position pos.
@@ -91,6 +101,14 @@ func teleport_to(pos: Vector3) -> void:
 	var cam_local := origin.position + camera.position
 	var bottom_offset_y := cam_local.y - body_center_below_head - body_height * 0.5
 	global_position = Vector3(pos.x - cam_local.x, pos.y - bottom_offset_y, pos.z - cam_local.z)
+	# Real arms hang lower than this body is tall. Start standing on the hands instead of
+	# with them under the floor.
+	if not debug_desktop:
+		var lift := 0.0
+		for i in 2:
+			if _hands[i].get_has_tracking_data():
+				lift = maxf(lift, pos.y + hand_radius - _target(i).y)
+		global_position.y += lift
 	body_shape.global_position = camera.global_position - Vector3(0, body_center_below_head, 0)
 	velocity = Vector3.ZERO
 	_was_touching = false

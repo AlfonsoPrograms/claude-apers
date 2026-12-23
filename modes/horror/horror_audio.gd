@@ -76,6 +76,9 @@ func _exit_tree() -> void:
 			p.stop()
 			p.stream = null
 	_slots.clear()
+	# The heartbeat hangs on the player's camera, which outlives this mode.
+	if is_instance_valid(_heartbeat_player) and not is_ancestor_of(_heartbeat_player):
+		_heartbeat_player.queue_free()
 
 func _process(delta: float) -> void:
 	if _duck_timer > 0.0:

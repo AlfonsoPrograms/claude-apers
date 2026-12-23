@@ -27,6 +27,7 @@ func _ready() -> void:
 		var p := AudioStreamPlayer3D.new()
 		p.unit_size = 2.0
 		p.max_distance = max_distance
+		p.bus = GameSettings.HANDS_BUS
 		add_child(p)
 		_players.append(p)
 	for i in 3:
@@ -45,13 +46,13 @@ func _on_hand_hit(hand: int, speed: float, collider: Object, point: Vector3, nor
 	var surface := _surface_of(collider)
 	p.stream = SfxLib.get_sound(StringName("tap_" + String(surface)))
 	p.global_position = point
-	p.volume_db = lerpf(-16.0, -2.0, k)
+	p.volume_db = lerpf(-17.0, -5.0, k)
 	p.pitch_scale = randf_range(0.92, 1.1) * (1.08 if hand == 0 else 1.0)
 	p.play()
 
 	if get_viewport().use_xr:
 		var c := _rig.left_hand if hand == 0 else _rig.right_hand
-		c.trigger_haptic_pulse("haptic", 0.0, lerpf(0.15, 0.9, k), 0.04 + 0.05 * k, 0.0)
+		GameSettings.vibrate(c, lerpf(0.15, 0.9, k), 0.04 + 0.05 * k)
 
 	var now := Time.get_ticks_msec() / 1000.0
 	if speed >= dust_min_speed and now >= _dust_ready_at:

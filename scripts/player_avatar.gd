@@ -14,15 +14,20 @@ var net_xf := Transform3D.IDENTITY
 var net_head := Transform3D.IDENTITY
 var net_left := Transform3D.IDENTITY
 var net_right := Transform3D.IDENTITY
+var net_fingers := Vector4.ZERO   # left trigger, left grip, right trigger, right grip
+var net_flashlight := false       # lets the host's monster notice this player's light
 var model: GorillaModel
+var _flashlight: Flashlight
 
 var rig: PlayerRig
+var _owns_rig := false
+var _is_local := false   # fixed at spawn, so our hands keep moving while a connection is being made
 var _snapped := false
 
 func _enter_tree() -> void:
 	set_multiplayer_authority(name.to_int())
 	var cfg := SceneReplicationConfig.new()
-	for p in [^".:net_xf", ^".:net_head", ^".:net_left", ^".:net_right"]:
+	for p in [^".:net_xf", ^".:net_head", ^".:net_left", ^".:net_right", ^".:net_fingers", ^".:net_flashlight"]:
 		cfg.add_property(p)
 		cfg.property_set_spawn(p, false)
 		cfg.property_set_replication_mode(p, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
@@ -31,11 +36,18 @@ func _enter_tree() -> void:
 	sync_node.replication_interval = SEND_INTERVAL
 
 func _ready() -> void:
-	if is_multiplayer_authority():
-		rig = RIG_SCENE.instantiate()
-		# Not a child of this node, otherwise the avatar following the rig would loop
-		get_tree().current_scene.add_child(rig)
-		rig.add_child(HandFeedback.new())
+	add_to_group("avatars")
+	_is_local = is_multiplayer_authority()
+	if _is_local:
+		# main.gd normally provides the rig and keeps it when the avatar is replaced
+		rig = get_tree().get_first_node_in_group("player_rig") as PlayerRig
+		if rig == null:
+			_owns_rig = true
+			rig = RIG_SCENE.instantiate()
+			# Not a child of this node, otherwise the avatar following the rig would loop
+			get_tree().current_scene.add_child(rig)
+			rig.add_child(HandFeedback.new())
+		_flashlight = rig.find_child("Flashlight", true, false) as Flashlight
 		body_vis.hide()
 		head_vis.hide()   # camera would be inside it
 		
@@ -43,26 +55,33 @@ func _ready() -> void:
 		VoiceChat.register_avatar(name.to_int(), head_vis)
 	model = GorillaModel.new()
 	model.name = "GorillaModel"
-	model.is_local = is_multiplayer_authority()
-	model.fur_color = Color.from_hsv(fposmod(float(name.to_int()) * 0.173, 1.0), 0.6, 0.75)
+	model.is_local = _is_local
+	var session := get_tree().get_first_node_in_group("session")
+	if session != null:
+		model.fur_color = session.color_of(name.to_int())
 	add_child(model)
 	for n in [body_vis, head_vis, left_vis, right_vis]:
 		n.hide()   # old primitive gorilla, replaced by GorillaModel
 
+func set_fur(color: Color) -> void:
+	model.fur_color = color
+
 func _exit_tree() -> void:
 	VoiceChat.unregister_avatar(name.to_int())
-	if rig and is_instance_valid(rig):
+	if _owns_rig and is_instance_valid(rig):
 		rig.queue_free()
 
 func _process(delta: float) -> void:
-	if is_multiplayer_authority():
-		if rig == null:
+	if _is_local:
+		if not is_instance_valid(rig):
 			return
 		global_transform = rig.origin.global_transform
 		net_xf = global_transform
 		net_head = rig.camera.transform
 		net_left = rig.hand_visual_xf(0)
 		net_right = rig.hand_visual_xf(1)
+		net_fingers = _read_fingers()
+		net_flashlight = _flashlight != null and _flashlight.is_flashlight_on
 		head_vis.transform = net_head
 		left_vis.transform = net_left
 		right_vis.transform = net_right
@@ -84,10 +103,20 @@ func _process(delta: float) -> void:
 		_place_body()
 		_update_model(delta)
 
+func _read_fingers() -> Vector4:
+	if rig.debug_desktop:
+		# mouse buttons are the triggers, Q and E the grips
+		var held := Vector4(float(Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)), float(Input.is_physical_key_pressed(KEY_Q)),
+				float(Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)), float(Input.is_physical_key_pressed(KEY_E)))
+		return held
+	return Vector4(rig.left_hand.get_float("trigger"), rig.left_hand.get_float("grip"),
+			rig.right_hand.get_float("trigger"), rig.right_hand.get_float("grip"))
+
 func _update_model(delta: float) -> void:
 	var vc = get_node_or_null("/root/VoiceChat")
 	if vc != null:
-		model.voice_level = vc.local_level if is_multiplayer_authority() else vc.get_level(name.to_int())
+		model.voice_level = vc.local_level if _is_local else vc.get_level(name.to_int())
+	model.fingers = net_fingers
 	model.update_pose(head_vis.transform, left_vis.transform, right_vis.transform, delta)
 
 func _place_body() -> void:

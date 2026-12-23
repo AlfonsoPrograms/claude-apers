@@ -2,6 +2,7 @@ extends Node
 
 signal mode_started(mode: GameMode)
 signal mode_ended(mode: GameMode)
+signal mode_finished(mode: GameMode, result: StringName)   # the mode says its round is over
 
 const DEFAULT_FADE_DURATION := 0.35
 const FADE_QUAD_NAME := "ModeFadeQuad"
@@ -13,72 +14,96 @@ var mount: Node
 var current: GameMode
 
 var _instance: Node
-var _transitioning := false
-var _next_spawn_index := 0
+var _busy := false
+var _slot := 0
+var _generation := 0   # counts loads and moves, so an older one stops when a newer one starts
+var _fade_id := 0      # the newest fade wins
 
-func start_mode(mode: GameMode) -> void:
-	if mode == null:
-		push_warning("ModeManager.start_mode called with null mode.")
-		return
-	if mode.scene == null:
-		push_warning("ModeManager.start_mode called with mode missing scene: %s" % [mode.id])
-		return
-	if _transitioning:
-		push_warning("ModeManager.start_mode ignored while transition is already running.")
-		return
+# Fades out, swaps the mode, fades back in.
+func start_mode(mode: GameMode, slot: int = 0) -> void:
+	if await load_mode(mode, slot):
+		await reveal()
 
-	_transitioning = true
-	var rigs := _get_rigs()
-	_set_rigs_frozen(rigs, true)
-
-	await fade_to(1.0, DEFAULT_FADE_DURATION)
+# Fades out and swaps the mode, leaving the screen black and movement frozen until reveal().
+# slot picks the spawn point, so each player gets their own.
+# Returns false if the mode is invalid or a newer load replaced this one.
+func load_mode(mode: GameMode, slot: int = 0) -> bool:
+	if mode == null or mode.scene == null:
+		push_warning("ModeManager.load_mode called without a mode or scene.")
+		return false
+	_generation += 1
+	var gen := _generation
+	await cover()
+	if gen != _generation:
+		return false
 
 	_unload_current(true)
-
 	current = mode
-	_next_spawn_index = 0
 	var target_parent := mount if is_instance_valid(mount) else get_tree().current_scene
 	if not is_instance_valid(mount):
 		push_warning("ModeManager.mount is not set; falling back to current_scene.")
-
 	_instance = mode.scene.instantiate()
 	target_parent.add_child(_instance)
+	if _instance.has_signal("finished"):
+		_instance.connect("finished", func(result: StringName) -> void: mode_finished.emit(mode, result))
 
-	var spawns := _read_spawn_points(_instance)
-	rigs = _get_rigs()
-	for i in rigs.size():
-		var rig := rigs[i]
-		if spawns.size() > 0:
-			var sp := spawns[i % spawns.size()]
-			rig.teleport_to(sp.global_position)
-
+	_slot = slot
+	_place_rigs(slot)
 	_set_flashlight(mode.flashlight_available)
+	return true
 
+# Freezes movement and fades to black.
+func cover() -> void:
+	_busy = true
+	_set_rigs_frozen(_get_rigs(), true)
+	await fade_to(1.0, DEFAULT_FADE_DURATION)
+
+# Puts the player at their spawn point, gives movement back and fades in.
+func reveal() -> void:
+	var gen := _generation
+	# Physics needs a step before the new floor can stop anything. Placing again here also
+	# uses where the hands are now, not where they were when loading began.
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	if gen != _generation:
+		return
+	_place_rigs(_slot)
+	_set_rigs_frozen(_get_rigs(), false)   # settles while the screen is still dark
 	await fade_to(0.0, DEFAULT_FADE_DURATION)
+	if gen != _generation:
+		return   # another load started while fading in
+	_busy = false
+	mode_started.emit(current)
 
-	_set_rigs_frozen(rigs, false)
-	_transitioning = false
-	mode_started.emit(mode)
+# Moves the local player to a spawn point of the running mode, behind a fade.
+func move_to_spawn(slot: int) -> void:
+	_generation += 1
+	var gen := _generation
+	await cover()
+	if gen != _generation:
+		return
+	_slot = slot
+	await reveal()
+
+# True from the start of a fade out until movement is given back.
+func is_busy() -> bool:
+	return _busy
 
 func end_mode() -> void:
 	_unload_current(false)
 
-# Places a rig spawned after a mode is already active (e.g., pressing H/J after boot).
-func prepare_rig(rig: PlayerRig) -> void:
-	if rig == null or not is_instance_valid(rig):
+func _place_rigs(slot: int) -> void:
+	var spawns := _read_spawn_points(_instance)
+	if spawns.is_empty():
 		return
-	if _instance != null and is_instance_valid(_instance):
-		var spawns := _read_spawn_points(_instance)
-		if spawns.size() > 0:
-			var sp := spawns[_next_spawn_index % spawns.size()]
-			_next_spawn_index += 1
-			rig.teleport_to(sp.global_position)
-	if current != null:
-		_set_flashlight_for_rig(rig, current.flashlight_available)
+	for rig in _get_rigs():
+		rig.teleport_to(spawns[slot % spawns.size()].global_position)
 
 # Fades the VR-safe camera-parented unshaded black quad (CanvasLayer is invisible in VR).
 func fade_to(target_alpha: float, duration: float) -> void:
 	target_alpha = clampf(target_alpha, 0.0, 1.0)
+	_fade_id += 1
+	var id := _fade_id
 	var quads := _ensure_fade_quads()
 	if quads.is_empty():
 		return
@@ -90,7 +115,7 @@ func fade_to(target_alpha: float, duration: float) -> void:
 		if target_alpha > 0.001 or mat.albedo_color.a > 0.001:
 			q.visible = true
 
-	if duration <= 0.001:
+	if duration <= 0.001 or start_alphas.all(func(a: float) -> bool: return is_equal_approx(a, target_alpha)):
 		for q in quads:
 			_apply_quad_alpha(q, target_alpha)
 		return
@@ -98,6 +123,8 @@ func fade_to(target_alpha: float, duration: float) -> void:
 	var elapsed := 0.0
 	while elapsed < duration:
 		await get_tree().process_frame
+		if id != _fade_id:
+			return
 		elapsed += get_process_delta_time()
 		var t := clampf(elapsed / duration, 0.0, 1.0)
 		for i in quads.size():
@@ -154,11 +181,6 @@ func _set_flashlight(available: bool) -> void:
 		var fl := node as Flashlight
 		if fl != null and is_instance_valid(fl):
 			fl.is_flashlight_available = available
-
-func _set_flashlight_for_rig(rig: PlayerRig, available: bool) -> void:
-	var fl := rig.find_child("Flashlight", true, false) as Flashlight
-	if fl != null and is_instance_valid(fl):
-		fl.is_flashlight_available = available
 
 func _ensure_fade_quads() -> Array[MeshInstance3D]:
 	var quads: Array[MeshInstance3D] = []

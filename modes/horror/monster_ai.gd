@@ -21,10 +21,7 @@ const GRAVITY := 12.0
 
 @onready var nav_agent: NavigationAgent3D = $NavigationAgent3D
 @onready var visual: Node3D = $MonsterVisual
-@onready var left_arm: Node3D = get_node_or_null("MonsterVisual/LeftArm")
-@onready var right_arm: Node3D = get_node_or_null("MonsterVisual/RightArm")
-@onready var eye_left: MeshInstance3D = get_node_or_null("MonsterVisual/EyeLeft")
-@onready var eye_right: MeshInstance3D = get_node_or_null("MonsterVisual/EyeRight")
+var model: HorrorMonsterModel
 
 # Replicated from server (peer 1).
 var net_pos := Vector3.ZERO
@@ -45,7 +42,6 @@ var _path_timer := 0.0
 var _step_timer := 0.0
 var _memory_timer := 0.0
 var _telegraph_timer := 0.0
-var _anim_phase := 0.0
 
 var _interest_pos := Vector3.ZERO
 var _interest_priority := 0
@@ -76,6 +72,11 @@ func _ready() -> void:
 	# Layer 3 (bit value 4): intentionally NOT layer 1 so Gorilla Tag hands cannot push/climb monster.
 	collision_layer = 4
 	collision_mask = 1
+	for old in visual.get_children():
+		(old as Node3D).hide()   # placeholder shapes, kept in the scene but replaced by the model
+	model = HorrorMonsterModel.new()
+	model.name = "MonsterModel"
+	visual.add_child(model)
 	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
 	_rng.randomize()
 
@@ -98,6 +99,9 @@ func set_round_active(active: bool) -> void:
 	_is_active_round = active
 	if not active:
 		velocity = Vector3.ZERO
+
+func stop_syncing() -> void:
+	($MultiplayerSynchronizer as MultiplayerSynchronizer).public_visibility = false
 
 func set_escalation(level: int) -> void:
 	escalation_level = maxi(level, 0)
@@ -414,29 +418,8 @@ func _has_line_of_sight(space: PhysicsDirectSpaceState3D, from_pos: Vector3, to_
 	var hit := space.intersect_ray(_ray_query)
 	return hit.is_empty()
 
-func _update_visuals(delta: float, speed: float) -> void:
-	if visual == null:
-		return
-	var move_factor := clampf(speed / 2.2, 0.0, 1.2)
-	_anim_phase += delta * lerpf(2.2, 7.8, move_factor)
-	visual.position.y = absf(sin(_anim_phase)) * 0.045 * move_factor
-	if left_arm != null:
-		left_arm.rotation.x = sin(_anim_phase) * 0.42 * move_factor - 0.18
-	if right_arm != null:
-		right_arm.rotation.x = -sin(_anim_phase) * 0.42 * move_factor - 0.18
-
-	var eye_power := 2.4
-	if state == State.CHASE:
-		eye_power = 6.5
-	elif state == State.INVESTIGATE or state == State.SEARCH:
-		eye_power = 4.0
-	elif state == State.DORMANT:
-		eye_power = 0.8
-	for eye in [eye_left, eye_right]:
-		if eye != null:
-			var mat := eye.material_override as StandardMaterial3D
-			if mat != null:
-				mat.emission_energy_multiplier = move_toward(mat.emission_energy_multiplier, eye_power, delta * 12.0)
+func _update_visuals(_delta: float, speed: float) -> void:
+	model.show_state(state, speed)
 
 func _update_footsteps(delta: float, speed: float) -> void:
 	if speed < 0.35 or not _is_active_round:

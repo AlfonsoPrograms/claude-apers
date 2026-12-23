@@ -94,6 +94,8 @@ func _ready() -> void:
 
 	_collect_level_refs()
 	_exit_door_closed_y = exit_door.position.y
+	(exit_door as StaticBody3D).collision_layer |= 1   # players only collide with layer 1, without it they walk through
+	exit_door.set_meta("surface", "metal")
 	exit_beacon.visible = false
 	exit_zone.body_entered.connect(_on_exit_zone_body_entered)
 
@@ -118,6 +120,7 @@ func _ready() -> void:
 
 	monster.reset_to(monster_spawn.global_position)
 	director.reset()
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 
 func _exit_tree() -> void:
 	_clear_all_hand_fuses()
@@ -151,7 +154,7 @@ func _process(delta: float) -> void:
 	if _solo_end_timer > 0.0:
 		_solo_end_timer -= delta
 		if _solo_end_timer <= 0.0:
-			_finish_round(RoundPhase.LOST)
+			_finish_round(round_phase)
 
 func _physics_process(delta: float) -> void:
 	if _local_rig == null or not is_instance_valid(_local_rig):
@@ -160,14 +163,6 @@ func _physics_process(delta: float) -> void:
 		return
 	_update_local_noise(delta)
 	_check_local_exit_zone()
-
-func _unhandled_input(event: InputEvent) -> void:
-	# Desktop test convenience: press R after a round finishes (or anytime solo) to restart.
-	if event is InputEventKey and event.pressed and event.keycode == KEY_R:
-		if multiplayer.is_server() and (round_phase == RoundPhase.WON or round_phase == RoundPhase.LOST):
-			var mode_res := ModeManager.current
-			if mode_res != null:
-				ModeManager.start_mode(mode_res)
 
 # --- Local rig wiring ---
 
@@ -380,14 +375,39 @@ func _on_server_player_caught(peer_id: int) -> void:
 	downed_peers.append(peer_id)
 	_rpc_player_downed.rpc(peer_id)
 
-	var active_count := 0
+	_end_round_if_all_down(0)
+
+# Without this, a round could never end once the last standing player disconnected.
+func _on_peer_disconnected(peer_id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	downed_peers.erase(peer_id)
+	for fuse_id: int in _get_peer_hands(peer_id):
+		if fuse_id >= 0:
+			_collected_fuses.erase(fuse_id)
+			_rpc_fuse_returned.rpc(fuse_id)
+	_carried_by_peer.erase(peer_id)
+	_end_round_if_all_down(peer_id)
+
+# A leaving player's fuse goes back where it was found, so the round can still be won.
+@rpc("authority", "call_local", "reliable")
+func _rpc_fuse_returned(fuse_id: int) -> void:
+	for fuse in _fuses:
+		if fuse.item_id == fuse_id:
+			fuse.set_active_state(true)
+			audio.play_at(&"fuse_pickup", fuse.global_position, -4.0, 0.8, 14.0)
+			break
+
+# leaving_peer: a player whose avatar may still exist this frame (0 for none).
+func _end_round_if_all_down(leaving_peer: int) -> void:
+	if _round_ending or round_phase == RoundPhase.WON or round_phase == RoundPhase.LOST:
+		return
 	for entry in _gather_player_targets():
-		if not bool(entry.get("downed", false)):
-			active_count += 1
-	if active_count == 0:
-		monster.set_round_active(false)
-		director.set_active(false)
-		_rpc_round_over.rpc(int(RoundPhase.LOST))
+		if int(entry["peer_id"]) != leaving_peer and not bool(entry.get("downed", false)):
+			return
+	monster.set_round_active(false)
+	director.set_active(false)
+	_rpc_round_over.rpc(int(RoundPhase.LOST))
 
 @rpc("authority", "call_local", "reliable")
 func _rpc_player_downed(peer_id: int) -> void:
@@ -514,6 +534,7 @@ func _rpc_round_over(phase_int: int) -> void:
 
 func _finish_round(end_phase: RoundPhase) -> void:
 	audio.stop_all_loops()
+	monster.stop_syncing()   # clients unload before the host does
 	finished.emit(&"won" if end_phase == RoundPhase.WON else &"lost")
 
 # --- Visuals & feedback ---
@@ -671,16 +692,15 @@ func _get_peer_hands(peer_id: int) -> Array:
 	return _carried_by_peer[peer_id]
 
 func _set_hand_fuse_visual(peer_id: int, hand_idx: int, show: bool) -> void:
-	# Attach to PlayerAvatar hand nodes so both local player and teammates see exactly one fuse per hand.
+	# Attach to the gorilla's visible hands so both local player and teammates see exactly one fuse per hand.
 	var players_node := get_tree().current_scene.get_node_or_null("Players")
 	if players_node == null:
 		return
 	var av := players_node.get_node_or_null(str(peer_id))
 	if av == null:
 		return
-	var av_hand := av.get_node_or_null("LeftHand" if hand_idx == 0 else "RightHand") as Node3D
-	if av_hand != null:
-		_toggle_fuse_child(av_hand, show, Vector3(0.0, 0.05, -0.05))
+	av.model.holding[hand_idx] = show
+	_toggle_fuse_child(av.model.get_hand(hand_idx), show, Vector3(0.0, -0.055, -0.045))
 
 func _toggle_fuse_child(parent_node: Node3D, show: bool, local_pos: Vector3) -> void:
 	if parent_node == null:
@@ -693,7 +713,7 @@ func _toggle_fuse_child(parent_node: Node3D, show: bool, local_pos: Vector3) -> 
 			existing.mesh = _fuse_hand_mesh
 			existing.material_override = _fuse_hand_mat
 			existing.position = local_pos
-			existing.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+			existing.rotation = Vector3(0.0, 0.0, PI * 0.5)   # lies across the palm
 			existing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			parent_node.add_child(existing)
 		existing.visible = true
@@ -704,12 +724,11 @@ func _clear_all_hand_fuses() -> void:
 	var players_node := get_tree().current_scene.get_node_or_null("Players")
 	if players_node != null:
 		for av in players_node.get_children():
-			for hname in ["LeftHand", "RightHand"]:
-				var h := av.get_node_or_null(hname)
-				if h != null:
-					var n := h.get_node_or_null(CARRIED_FUSE_NAME)
-					if n != null:
-						n.queue_free()
+			for i in 2:
+				av.model.holding[i] = false
+				var n: Node = av.model.get_hand(i).get_node_or_null(CARRIED_FUSE_NAME)
+				if n != null:
+					n.queue_free()
 
 func _update_heartbeat() -> void:
 	if _local_rig == null or not is_instance_valid(_local_rig):
@@ -735,8 +754,7 @@ func _gather_player_targets() -> Array:
 			var head := avatar.get_node_or_null("Head") as Node3D
 			if head != null:
 				pos = head.global_position
-			# Remote flashlight state is not replicated yet; treat remote players as dim until synced.
-			fl_on = false
+			fl_on = avatar.net_flashlight
 		_peer_last_reported_pos[pid] = pos
 		var grace := _grace_until_by_peer.has(pid) and int(_grace_until_by_peer[pid]) > now_ms
 		out.append({

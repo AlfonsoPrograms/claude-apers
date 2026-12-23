@@ -172,7 +172,7 @@ func _pump_capture() -> void:
 		return
 	var buf := _capture.get_buffer(avail)
 	var step := in_rate / float(tuning.sample_rate)
-	var gain := tuning.input_gain
+	var gain := tuning.input_gain * GameSettings.mic_gain()
 	for v in buf:
 		_acc += (v.x + v.y) * 0.5
 		_acc_n += 1
@@ -277,6 +277,7 @@ func _get_playback(id: int) -> VoicePlayback:
 		return null
 	var p := VoicePlayback.new()
 	p.setup(tuning)
+	p.bus = GameSettings.VOICES_BUS
 	head.add_child(p)
 	_players[id] = p
 	return p
