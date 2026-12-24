@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="HorrorTuning" format=3]
+
+[ext_resource type="Script" path="res://modes/horror/horror_tuning.gd" id="1_ht"]
+
+[resource]
+script = ExtResource("1_ht")
+interact_range = 0.62
+revive_range = 0.72

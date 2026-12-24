@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="GameMode" format=3]
+
+[ext_resource type="Script" path="res://scripts/game_mode.gd" id="1_gm"]
+[ext_resource type="PackedScene" path="res://modes/test/test_arena.tscn" id="2_scene"]
+
+[resource]
+script = ExtResource("1_gm")
+id = &"test_arena"
+display_name = "Test Arena"
+section = "sandbox"
+scene = ExtResource("2_scene")
+min_players = 1
+max_players = 4
+flashlight_available = true

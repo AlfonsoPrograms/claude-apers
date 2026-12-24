@@ -8,3 +8,10 @@ export_credentials.cfg
 *.jks
 *.tmp
 
+
+# Local tools and caches
+.claude/
+*.blend1
+__pycache__/
+.wrangler/
+node_modules/

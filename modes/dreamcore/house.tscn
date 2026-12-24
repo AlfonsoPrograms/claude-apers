@@ -1,0 +1,78 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://modes/dreamcore/dream_house.gd" id="1_1varj"]
+[ext_resource type="ArrayMesh" path="res://modes/dreamcore/built/house.res" id="2_1rdes"]
+[ext_resource type="Shape3D" path="res://modes/dreamcore/built/house_shape.res" id="3_rlg65"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_sj6m5"]
+size = Vector3(1.4, 1.4, 0.06)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_wsr35"]
+size = Vector3(1.4, 1.4, 0.06)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_18sks"]
+size = Vector3(1.4, 1.4, 0.06)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_vcan1"]
+size = Vector3(0.06, 1.4, 1.4)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ilq8o"]
+size = Vector3(0.06, 1.4, 1.4)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_i0rav"]
+size = Vector3(0.06, 1.4, 1.2)
+
+[node name="House" type="Node3D" unique_id=162556650]
+script = ExtResource("1_1varj")
+
+[node name="Mesh" type="MeshInstance3D" parent="." unique_id=386466623]
+mesh = ExtResource("2_1rdes")
+
+[node name="Body" type="StaticBody3D" parent="." unique_id=1882866457]
+metadata/surface = "wood"
+
+[node name="Shape" type="CollisionShape3D" parent="Body" unique_id=1584091139]
+shape = ExtResource("3_rlg65")
+
+[node name="Pane1" type="CollisionShape3D" parent="Body" unique_id=1016563234]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.4, 1.2, 3.4)
+shape = SubResource("BoxShape3D_sj6m5")
+
+[node name="Pane2" type="CollisionShape3D" parent="Body" unique_id=1191710809]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.4, 1.2, 3.4)
+shape = SubResource("BoxShape3D_wsr35")
+
+[node name="Pane3" type="CollisionShape3D" parent="Body" unique_id=200088670]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.2, 1.2, -3.4)
+shape = SubResource("BoxShape3D_18sks")
+
+[node name="Pane4" type="CollisionShape3D" parent="Body" unique_id=931757694]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.9, 1.2, 1.4)
+shape = SubResource("BoxShape3D_vcan1")
+
+[node name="Pane5" type="CollisionShape3D" parent="Body" unique_id=2143034895]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.9, 1.2, 1.4)
+shape = SubResource("BoxShape3D_ilq8o")
+
+[node name="Pane6" type="CollisionShape3D" parent="Body" unique_id=2079917398]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.9, 1.2, -2.1)
+shape = SubResource("BoxShape3D_i0rav")
+
+[node name="Lamp" type="OmniLight3D" parent="." unique_id=208165133]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.4, 2.5, 0.6)
+light_color = Color(1, 0.78, 0.48, 1)
+light_energy = 0.0
+distance_fade_enabled = true
+distance_fade_begin = 32.0
+omni_range = 7.5
+omni_attenuation = 0.8
+
+[node name="Clock" type="Label3D" parent="." unique_id=1477295400]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.95, 2.42, -0.585)
+pixel_size = 0.0035
+modulate = Color(0.75, 0.16, 0.14, 1)
+font_size = 64
+outline_size = 0
+
+[node name="Wake" type="Marker3D" parent="." unique_id=682232248]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.2, 0.02, 1.6)

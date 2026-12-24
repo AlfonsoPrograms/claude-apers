@@ -37,4 +37,4 @@ func _on_button_pressed(action: String, controller: XRController3D) -> void:
 		is_flashlight_on = not is_flashlight_on
 	else:
 		if get_viewport().use_xr:
-			controller.trigger_haptic_pulse("haptic", 0.0, 0.3, 0.08, 0.0)
+			GameSettings.vibrate(controller, 0.3, 0.08)

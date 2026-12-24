@@ -80,6 +80,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_F1:
 				if event.pressed:
 					_toggle_flashlight_available()
+			KEY_M:
+				if event.pressed:
+					VoiceChat.toggle_mic_mute()
+			KEY_L:
+				if event.pressed:
+					VoiceChat.toggle_loopback()
 
 # Emits the same signals a real controller would
 func _fire(hand: XRController3D, action: String, pressed: bool) -> void:

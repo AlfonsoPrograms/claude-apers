@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="GameMode" format=3 uid="uid://tmwl8dotv05n"]
+
+[ext_resource type="PackedScene" uid="uid://cjlxpu4wpiq0j" path="res://modes/horror/chase_v2.tscn" id="1_4ltig"]
+[ext_resource type="Script" uid="uid://cvp4xsf4yngjv" path="res://scripts/game_mode.gd" id="1_gm"]
+
+[resource]
+script = ExtResource("1_gm")
+id = &"chase"
+display_name = "Chase"
+section = "horror"
+scene = ExtResource("1_4ltig")
+flashlight_available = true

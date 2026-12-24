@@ -24,14 +24,18 @@ extends CharacterBody3D
 @onready var right_hand: XRController3D = $XROrigin3D/RightHand
 @onready var body_shape: CollisionShape3D = $CollisionShape3D
 
+var locomotion_enabled := true
 var debug_desktop := false
 var debug_wish := Vector3.ZERO     # horizontal velocity requested by DesktopDebug
 var debug_jump := false
 @export var debug_jump_speed := 4.0
+signal hand_hit(hand: int, speed: float, collider: Object, point: Vector3, normal: Vector3)
+var _hand_was_touching: Array[bool] = [false, false]
 
 var _hands: Array[XRController3D] = []
 var _followers: Array[CharacterBody3D] = []
 var _touching: Array[bool] = [false, false]
+var _hand_seen: Array[bool] = [false, false]   # true once a controller has reported a position
 
 var _history: Array[Vector3] = []
 var _hist_idx := 0
@@ -40,6 +44,7 @@ var _prev_pos := Vector3.ZERO
 var _was_touching := false
 
 func _ready() -> void:
+	add_to_group("player_rig")
 	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
 	collision_layer = 2
 	collision_mask = world_mask
@@ -74,13 +79,48 @@ func _make_follower() -> CharacterBody3D:
 	return f
 
 func _target(i: int) -> Vector3:
+	if not _hand_seen[i]:
+		if debug_desktop or _hands[i].get_has_tracking_data():
+			_hand_seen[i] = true
+		else:
+			# A controller that is still asleep sits at the tracking origin, far below the
+			# gorilla-sized player's floor. Hold the hand at the body until it wakes up.
+			return body_shape.global_position
 	return _hands[i].global_transform * hand_offset
 
-# Call after teleporting the rig so followers don't drag through geometry
+# Call after teleporting the rig so followers don't drag through geometry.
+# Each hand travels out from the body, so a floor or wall in between stops it on the player's side.
 func reset_followers() -> void:
 	for i in 2:
-		_followers[i].global_position = _target(i)
+		_followers[i].global_position = body_shape.global_position
+		_followers[i].move_and_collide(_target(i) - body_shape.global_position, false, 0.0000001, true)
 	_prev_pos = global_position
+
+# Teleports the rig so the bottom of its capsule rests at world position pos.
+func teleport_to(pos: Vector3) -> void:
+	var cam_local := origin.position + camera.position
+	var bottom_offset_y := cam_local.y - body_center_below_head - body_height * 0.5
+	global_position = Vector3(pos.x - cam_local.x, pos.y - bottom_offset_y, pos.z - cam_local.z)
+	# Real arms hang lower than this body is tall. Start standing on the hands instead of
+	# with them under the floor.
+	if not debug_desktop:
+		var lift := 0.0
+		for i in 2:
+			if _hands[i].get_has_tracking_data():
+				lift = maxf(lift, pos.y + hand_radius - _target(i).y)
+		global_position.y += lift
+	body_shape.global_position = camera.global_position - Vector3(0, body_center_below_head, 0)
+	velocity = Vector3.ZERO
+	_was_touching = false
+	_avg = Vector3.ZERO
+	_history.fill(Vector3.ZERO)
+	reset_followers()
+
+# Read-only world position of controller hand i (0 = left, 1 = right).
+func get_hand_world_position(i: int) -> Vector3:
+	if i < 0 or i >= _hands.size():
+		return global_position
+	return _hands[i].global_position
 
 # Hand as other players see it: stops at surfaces instead of clipping through
 func hand_visual_xf(i: int) -> Transform3D:
@@ -88,16 +128,26 @@ func hand_visual_xf(i: int) -> Transform3D:
 
 func _move_followers(stick: bool, delta: float) -> void:
 	delta = clampf(delta, 0.0005, 1.0)
-	# Tiny downward push so a hand resting on the floor still registers as touching
 	var extra := Vector3.DOWN * 2.0 * gravity * delta * delta if stick else Vector3.ZERO
 	for i in 2:
 		var f := _followers[i]
 		var motion := (_target(i) - f.global_position) + extra
-		_touching[i] = f.move_and_collide(motion, false, 0.0000001, true) != null
+		var col := f.move_and_collide(motion, false, 0.0000001, true)
+		var touching := col != null
+		if touching and not _hand_was_touching[i]:
+			hand_hit.emit(i, motion.length() / delta, col.get_collider(), col.get_position(), col.get_normal())
+		_hand_was_touching[i] = touching
+		_touching[i] = touching
 
 func _physics_process(delta: float) -> void:
 	# Capsule hangs under the headset, follows it in all axes
 	body_shape.global_position = camera.global_position - Vector3(0, body_center_below_head, 0)
+
+	if not locomotion_enabled:
+		velocity = Vector3.ZERO
+		debug_jump = false
+		reset_followers()
+		return
 
 	_move_followers(true, delta)
 
